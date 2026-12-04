@@ -86,7 +86,7 @@ def index(request: Request):
     _, heat, air = reference()
     f = learn.facts(heat, air)
     topics = [(t, learn.fact_line(t, f)) for t in learn.TOPICS]
-    return _page(request, "index.html", not_answered=NOT_ANSWERED, topics=topics, strip=_strip(fetch=False))
+    return _page(request, "index.html", topics=topics, run=_last_run(request))
 
 
 @app.get("/learn/{slug}", response_class=HTMLResponse)
@@ -95,7 +95,7 @@ def learn_topic(request: Request, slug: str):
     if t is None:
         raise HTTPException(404, "없는 주제예요.")
     run, heat, air = reference()
-    return _page(request, "learn.html", topic=t, cards=learn.pick_cards(t, heat, air), run=run,
+    return _page(request, "learn.html", topic=t, cards=learn.pick_cards(t, heat, air), run=run, mine=_last_run(request),
                  fact=learn.fact_line(t, learn.facts(heat, air)),
                  reference=learn.REFERENCE_TEXT, others=[o for o in learn.TOPICS if o.slug != slug])
 
@@ -193,6 +193,14 @@ def _profile(a: dict) -> list[str]:
     return out
 
 
+def _home(a: dict) -> tuple[str, str]:
+    """Result header: the complex name (or "우리 집") and one short line, e.g. "84㎡ · 중간층 · 2013년 준공"."""
+    c = complexes.get(a.get("complex", ""))
+    pos = next((o.label for o in BY_KEY["position"].options if o.value == a["position"]), "")
+    year = f"{a['built'][:4]}년 준공" if a.get("built") else era_label(a["era"])
+    return (c.name if c else "우리 집"), " · ".join(x for x in (label_of("area", a["area"]), pos, year) if x)
+
+
 def _heat_ctx(run) -> dict:
     return dict(heat=cards.heat_cards(run.heat.result)) if run.heat.state == "done" else {}
 
@@ -205,7 +213,7 @@ def _tips(ctx: dict) -> list[dict]:
     return [*(ctx["heat"]["tips"] if "heat" in ctx else []), *(ctx["air"]["tips"] if "air" in ctx else [])]
 
 
-RESULT_TABS = {"heat": "난방", "air": "공기질", "trade": "맞교환"}
+RESULT_TABS = {"heat": "난방", "air": "공기", "trade": "환기"}
 
 
 @app.get("/runs/{run_id}", response_class=HTMLResponse)
@@ -217,10 +225,9 @@ def result(request: Request, run_id: str, tab: str = "heat"):
     answered = sum(1 for q in QUESTIONS if not q.required and shown[q.key] != UNKNOWN)
     total = sum(1 for q in QUESTIONS if not q.required)
     ctx = _heat_ctx(run) | _air_ctx(run)
-    response = _page(request, "result.html", run=run, profile=_profile(run.answers), answered=answered, total=total,
-                     narrow=unanswered_priority(run.answers), not_answered=NOT_ANSWERED, tips=_tips(ctx), tab=tab,
-                     result_tabs=RESULT_TABS, strip=_strip(run.answers.get("complex", ""), run.answers.get("era", ""),
-                                                    fetch=False), **ctx)
+    name, spec = _home(run.answers)
+    response = _page(request, "result.html", run=run, home=name, spec=spec, answered=answered, total=total,
+                     narrow=unanswered_priority(run.answers), tips=_tips(ctx), tab=tab, result_tabs=RESULT_TABS, **ctx)
     # The "우리 집" tab and the today page reopen this result. Only the run id (an input hash) is kept.
     response.set_cookie(LAST_RUN, run.id, max_age=LAST_RUN_AGE, httponly=True, samesite="lax")
     return response
@@ -297,9 +304,9 @@ def today_strip(request: Request, complex: str = "", era: str = "", compact: boo
 
 # ---------------------------------------------------------------- installable app (PWA)
 MANIFEST = dict(
-    name="우리 집 겨울 가이드", short_name="겨울 가이드", lang="ko", start_url="/", scope="/", display="standalone",
+    name="우리 집 겨울 가이드", short_name="겨울 가이드", lang="ko", start_url="/today", scope="/", display="standalone",
     description="서울 아파트의 겨울 난방과 실내 공기를, 우리 집 조건에서 범위와 근거로 알려드려요.",
-    background_color="#f7f8fa", theme_color="#ffffff",
+    background_color="#f5f5f7", theme_color="#f5f5f7",
 )
 
 
@@ -330,7 +337,7 @@ def offline(request: Request):
 def evidence(request: Request):
     md = MarkdownIt("commonmark").enable("table")
     html = md.render((ROOT / "docs" / "logic-overview.md").read_text())
-    return _page(request, "evidence.html", body=html)
+    return _page(request, "evidence.html", body=html, not_answered=NOT_ANSWERED)
 
 
 @app.get("/design", response_class=HTMLResponse)

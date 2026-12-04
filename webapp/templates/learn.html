@@ -3,54 +3,53 @@
 {% block title %}{{ topic.title }} · 우리 집 겨울 가이드{% endblock %}
 {% block tab %}learn{% endblock %}
 {% block main %}
-  {# Phone-first: the answer and the reference number on the first screen, the explanation folded, cards as sheets. #}
-  <div class="container container--narrow stack">
-    <article class="stack stack--tight">
-      <p class="section__eyebrow"><a href="/#learn">겨울 집 상식</a></p>
-      <h1 class="summary__title">{{ topic.title }}</h1>
-      <p class="hero__lead">{{ topic.lead }}</p>
+  {# The answer first, one reference number, the reasons on demand; numbers as rows that open sheets. #}
+  <div class="container container--narrow stack stack--loose">
+    <article class="stack">
+      <a class="back" href="/#learn">알아보기</a>
+      <h1 class="large-title">{{ topic.title }}</h1>
+      <p class="lead">{{ topic.lead }}</p>
       {% if fact %}
         <p class="keyfact"><span class="keyfact__label">기준 집에서는</span>{{ fact }}</p>
       {% endif %}
-      <details class="more__item">
-        <summary class="more__summary">왜 그런지 읽어보기 <span class="more__count">{{ topic.body | length }}문단</span></summary>
+      <details class="disclosure">
+        <summary class="disclosure__summary">더 읽어보기</summary>
         <div class="prose">
           {% for para in topic.body %}<p>{{ para }}</p>{% endfor %}
         </div>
       </details>
     </article>
 
-    <section class="section section--compact" aria-labelledby="example">
-      <header class="section__header">
-        <h2 id="example">숫자로 보기</h2>
-        <p class="small muted">{{ reference }}. 누르면 범위와 근거가 열려요.</p>
-      </header>
+    <section class="section" aria-labelledby="example">
+      <h2 id="example" class="section__title">숫자로 보기</h2>
       {% if cards %}
-        <ul class="qlist" role="list">
+        <ul class="list" role="list">
           {% for kind, c in cards %}{{ card_row(kind, c) }}{% endfor %}
         </ul>
+        <p class="footnote">기준 집: 84㎡ · 중간층 · 2011–2014년 준공</p>
         <div class="sheets">
           {% for kind, c in cards %}{{ card_sheet(kind, c) }}{% endfor %}
         </div>
       {% else %}
         <div class="progress" role="status">
-          <strong>기준 집을 계산하고 있어요 · 약 1분</strong>
+          <strong>계산하고 있어요</strong>
           <div class="progress__bar"></div>
-          <p class="small">잠시 뒤 이 페이지를 새로 고치면 숫자가 나와요. 설명은 위에서 먼저 읽어 주세요.</p>
+          <p class="small muted">1분쯤 뒤에 새로 고쳐 주세요.</p>
         </div>
       {% endif %}
     </section>
 
-    <nav class="section section--compact" aria-labelledby="more">
-      <h2 id="more" class="section__eyebrow">다른 주제</h2>
+    <section class="promo" aria-labelledby="promo">
+      <h2 id="promo" class="promo__title">우리 집이면 얼마나 다를까요?</h2>
+      <p class="promo__sub">질문 4개면 우리 집에 맞춰 계산해요</p>
+      <a class="button button--primary promo__button" href="{{ '/runs/' ~ mine.id if mine else '/start' }}">{{ "우리 집 결과 보기" if mine else "시작하기" }}</a>
+    </section>
+
+    <nav class="section" aria-labelledby="more">
+      <h2 id="more" class="section__title">다른 주제</h2>
       <ul class="scroller" role="list">
         {% for o in others %}<li><a class="scroller__item" href="/learn/{{ o.slug }}">{{ o.title }}</a></li>{% endfor %}
       </ul>
     </nav>
-
-    <div class="cta-bar">
-      <p class="cta-bar__text">필수 4개만 답하면 우리 집 숫자로 다시 계산해요.</p>
-      <a class="button button--primary cta-bar__button" href="/start">우리 집으로 계산하기</a>
-    </div>
   </div>
 {% endblock %}

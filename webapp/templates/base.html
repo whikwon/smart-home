@@ -15,8 +15,8 @@
     <link rel="apple-touch-icon" href="{{ asset('icons/apple-touch-icon.png') }}" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="겨울 가이드" />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1a2029" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#161617" media="(prefers-color-scheme: dark)" />
     <link rel="stylesheet" href="{{ asset('css/tokens.css') }}" />
     <link rel="stylesheet" href="{{ asset('css/base.css') }}" />
     <link rel="stylesheet" href="{{ asset('css/components.css') }}" />
@@ -38,10 +38,8 @@
     </header>
     <main id="main" class="page">{% block main %}{% endblock %}</main>
     <footer class="site-footer">
-      <div class="container stack stack--tight">
-        <p>숫자는 모두 모델이나 실측 연구에서 나온 범위예요. 요금(원)이나 가스량이 아니라 방에 공급된 난방열 기준이에요.</p>
-        <p><a href="/evidence">계산 근거 전체</a> · <a href="/design">디자인 시스템</a></p>
-        <p>대상: 서울 아파트, 온수 바닥난방, 59·84㎡. 계산 날씨: {{ BASIS }}(12월 8일–2월 28일).</p>
+      <div class="container">
+        <p><a href="/evidence">어떻게 계산했나요</a> · <a href="/design">디자인 시스템</a></p>
       </div>
     </footer>
     {% if active != "none" %}

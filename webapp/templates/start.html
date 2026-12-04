@@ -31,7 +31,7 @@
             <input class="choice__input" type="radio" name="{{ q.key }}" value=""
               {% if values[q.key] == "" %}checked{% endif %} />
             <span class="choice__label">{{ q.unknown_label }}</span>
-            <span class="choice__note">평균 분포로 계산</span>
+
           </label>
         {% endif %}
       </div>
@@ -49,11 +49,9 @@
 {% block tab %}none{% endblock %}
 {% block main %}
   <div class="container container--narrow stack stack--loose">
-    <header class="section__header">
-      <h1 class="summary__title">우리 집을 알려주세요</h1>
-      <p class="small muted">
-        <strong>필수</strong> 4개만 답해도 결과가 나와요. 나머지는 '모름'으로 건너뛰면 서울 아파트 평균 분포로 계산해요.
-      </p>
+    <header class="page-head" data-intro>
+      <h1 class="large-title">우리 집을 알려주세요</h1>
+      <p class="page-sub">4개만 답하면 돼요. 나머지는 건너뛰어도 괜찮아요.</p>
     </header>
 
     {% if error %}
@@ -80,10 +78,10 @@
             <h3 class="group-title">꼭 필요해요</h3>
             <div class="stack" data-page="q-built">
               <fieldset class="field finder" id="q-complex">
-                <legend class="field__legend">단지 찾기 <span class="chip chip--plain">선택</span></legend>
-                <p class="field__hint">서울 아파트 단지 이름이나 동 이름을 넣으면 준공 연도를 채워 드려요. 오늘 날씨도 그 위치로 보여드려요.</p>
+                <legend class="field__legend">어느 단지에 사세요?</legend>
+                <p class="field__hint">고르면 준공 연도가 채워져요. 몰라도 괜찮아요.</p>
                 <div class="field__row">
-                  <input class="field__input" type="search" name="q" value="{{ query }}" placeholder="예: 마곡엠밸리, 흑석동"
+                  <input class="field__input" type="search" name="q" value="{{ query }}" placeholder="단지 이름이나 동"
                     autocomplete="off" aria-controls="finder-results" data-finder-input />
                   <button class="button" type="submit" formaction="/start#q-complex" formmethod="get" formnovalidate>찾기</button>
                 </div>
