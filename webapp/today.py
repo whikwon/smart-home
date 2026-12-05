@@ -106,6 +106,12 @@ def pm_band(v: float) -> tuple[str, str]:
     return PM_BANDS[-1][1:]
 
 
+def sky_phase(now: dt.datetime | None = None) -> str:
+    """Which sky the pages are painted with: dawn 6–9, day 9–16, dusk 16–19, night otherwise (KST)."""
+    h = (now or dt.datetime.now(KST)).hour
+    return "dawn" if 6 <= h < 9 else "day" if 9 <= h < 16 else "dusk" if 16 <= h < 19 else "night"
+
+
 def advice(raw: dict, tdr: tuple[float, float], now: dt.datetime | None = None) -> dict:
     """Raw API responses → view model. tdr: (low, high) for the home's era; high TDR = colder corners."""
     now = now or dt.datetime.now(KST)
@@ -132,10 +138,20 @@ def advice(raw: dict, tdr: tuple[float, float], now: dt.datetime | None = None) 
     good = [h for h in hours if h["ok"]]
     best = max(good, key=lambda h: (h["temp"], -h["pm"])) if good else (min(hours, key=lambda h: h["pm"]) if hours else None)
 
+    # the next 24 hours for the hourly strip and chart (hours without both values are skipped)
+    hourly = []
+    for t in next24:
+        k = t.strftime("%Y-%m-%dT%H:%M")
+        if temps.get(k) is not None and pms.get(k) is not None:
+            hourly.append(dict(hour=t.hour, temp=round(temps[k]), pm=round(pms[k]), level="good" if pms[k] <= 15 else "ok" if pms[k] <= 35 else "bad",
+                               best=best is not None and t == best["time"]))
+    highs = [temps[k] for t in next24 if (k := t.strftime("%Y-%m-%dT%H:%M")) in temps and temps[k] is not None]
+
     band, verdict = pm_band(cur_pm) if cur_pm is not None else ("없음", "mixed")
     fetched = dt.datetime.fromtimestamp(raw["fetched"], KST)
     return dict(
-        temp=round(cur_t), rh=round(cur_rh), t_low=round(t_low), pm=None if cur_pm is None else round(cur_pm),
+        temp=round(cur_t), rh=round(cur_rh), t_low=round(t_low), t_high=round(max(highs)) if highs else round(cur_t),
+        pm=None if cur_pm is None else round(cur_pm), hourly=hourly,
         pm_band=band, pm_verdict=verdict,
         mould=tuple(round(x) for x in mould), cond=tuple(round(x) for x in cond),
         best=None if best is None else dict(hour=best["time"].hour, day="오늘" if best["time"].date() == now.date()

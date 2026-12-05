@@ -6,23 +6,28 @@
 @layer tokens {
   :root {
     /* ---- primitives: colour ---- */
+
+    /* Apple neutrals: parchment #f5f5f7, hairline #e0e0e0, ink #1d1d1f, near-black tiles #272729 */
     --gray-0: #fff;
-    --gray-50: #f7f8fa;
-    --gray-100: #eef0f3;
-    --gray-200: #dde1e7;
-    --gray-300: #c4cad3;
-    --gray-400: #9aa3af;
-    --gray-500: #6b7480;
-    --gray-600: #4f5865;
-    --gray-700: #374050;
-    --gray-800: #232a36;
-    --gray-850: #1a2029;
-    --gray-900: #12161d;
-    --blue-50: #ebf3ff;
-    --blue-200: #b8d4ff;
-    --blue-500: #2f6fe4;
-    --blue-600: #2459c2;
-    --blue-700: #1c4596;
+    --gray-50: #f5f5f7;
+    --gray-100: #ededf0;
+    --gray-200: #e0e0e0;
+    --gray-300: #d2d2d7;
+    --gray-400: #a1a1a6;
+    --gray-500: #86868b;
+    --gray-600: #6e6e73;
+    --gray-700: #424245;
+    --gray-800: #2a2a2c;
+    --gray-850: #272729;
+    --gray-900: #1d1d1f;
+    --black: #000;
+
+    /* Apple Action Blue is the only interactive colour (#0066cc, focus #0071e3, on dark #2997ff) */
+    --blue-50: #e8f1fb;
+    --blue-200: #2997ff;
+    --blue-500: #0071e3;
+    --blue-600: #06c;
+    --blue-700: #0050a0;
     --green-50: #e9f7ef;
     --green-200: #a9dfc0;
     --green-600: #1f8a51;
@@ -56,8 +61,12 @@
     --color-accent: var(--blue-600);
     --color-accent-hover: var(--blue-700);
     --color-accent-soft: var(--blue-50);
+    --color-on-accent: var(--gray-0);
+    --color-good: #248a3d; /* a good change (less heat, cleaner air): Apple's accessible green, not the link blue */
     --color-focus: var(--blue-500);
     --color-track: var(--gray-200);
+    --color-hairline: rgb(0 0 0 / 8%);
+    --color-frost: rgb(245 245 247 / 80%);
 
     /* ---- semantic: evidence grade (chips, range bands) ---- */
     --color-evidence-measured: var(--green-700);
@@ -100,34 +109,49 @@
 
     /* ---- typography ---- */
     --font-family-base:
-      pretendard, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+      system-ui, -apple-system, blinkmacsystemfont, "SF Pro Text", "Apple SD Gothic Neo",
+      pretendard, "Noto Sans KR", "Malgun Gothic", sans-serif;
+    --font-family-display:
+      system-ui, -apple-system, blinkmacsystemfont, "SF Pro Display", "Apple SD Gothic Neo",
+      pretendard, "Noto Sans KR", "Malgun Gothic", sans-serif;
     --font-family-mono: ui-monospace, "SF Mono", menlo, monospace;
     --font-size-xs: 0.75rem;
     --font-size-sm: 0.875rem;
-    --font-size-md: 1rem;
+    --font-size-md: 1.0625rem; /* Apple body is 17px, not 16 */
     --font-size-lg: 1.125rem;
-    --font-size-xl: 1.25rem;
-    --font-size-2xl: 1.5rem;
-    --font-size-3xl: 2rem;
+    --font-size-xl: 1.3125rem; /* tagline 21px */
+    --font-size-2xl: 1.75rem; /* lead 28px */
+    --font-size-3xl: 2.5rem; /* display-lg 40px */
+    --font-size-4xl: 2.125rem; /* large title 34px (between 2xl and 3xl, named for its role) */
+    --font-size-hero: 6rem; /* the temperature on the today screen (96px) */
+
+    /* Apple's ladder is 300 / 400 / 600: no 500, headlines at 600 not 700 */
+    --font-weight-light: 200;
     --font-weight-regular: 400;
-    --font-weight-medium: 500;
-    --font-weight-bold: 700;
-    --line-height-tight: 1.25;
-    --line-height-normal: 1.5;
-    --line-height-relaxed: 1.7;
+    --font-weight-medium: 400;
+    --font-weight-bold: 600;
+    --line-height-tight: 1.14;
+    --line-height-normal: 1.47;
+    --line-height-relaxed: 1.6;
+    --letter-spacing-body: -0.022em; /* -0.374px at 17px */
+    --letter-spacing-display: -0.015em; /* "Apple tight" headlines */
+    --letter-spacing-hero: -0.04em;
 
     /* ---- shape & depth ---- */
-    --radius-sm: 4px;
-    --radius-md: 8px;
-    --radius-lg: 12px;
+    --radius-sm: 8px;
+    --radius-md: 11px;
+    --radius-lg: 18px;
     --radius-pill: 999px;
     --border-width: 1px;
     --border-width-strong: 2px;
-    --shadow-sm: 0 1px 2px rgb(18 22 29 / 6%), 0 1px 3px rgb(18 22 29 / 8%);
-    --shadow-md: 0 4px 12px rgb(18 22 29 / 10%);
+
+    /* No shadows on UI chrome: a hairline ring for raised items, one soft drop only for floating panels */
+    --shadow-sm: 0 0 0 1px var(--color-hairline);
+    --shadow-md: 3px 5px 30px rgb(0 0 0 / 22%);
+    --blur-frost: saturate(180%) blur(20px);
     --z-sticky: 10;
     --z-overlay: 100;
-    --color-backdrop: rgb(18 22 29 / 45%);
+    --color-backdrop: rgb(0 0 0 / 40%);
 
     /* ---- motion ---- */
     --duration-fast: 120ms;
@@ -146,18 +170,22 @@
 
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --color-bg: var(--gray-900);
-      --color-surface: var(--gray-850);
-      --color-surface-sunken: var(--gray-800);
+      --color-bg: var(--black);
+      --color-surface: var(--gray-900);
+      --color-surface-sunken: var(--gray-850);
       --color-text: var(--gray-50);
       --color-text-muted: var(--gray-400);
       --color-text-inverse: var(--gray-900);
       --color-border: var(--gray-700);
       --color-border-strong: var(--gray-600);
       --color-accent: var(--blue-200);
-      --color-accent-hover: var(--gray-0);
+      --color-accent-hover: var(--blue-500);
       --color-accent-soft: var(--gray-800);
+      --color-focus: var(--blue-200);
+      --color-good: #30d158;
       --color-track: var(--gray-700);
+      --color-hairline: rgb(255 255 255 / 10%);
+      --color-frost: rgb(22 22 23 / 80%);
       --color-evidence-measured: var(--green-200);
       --color-evidence-measured-bg: var(--gray-800);
       --color-evidence-model-measured: var(--blue-200);
@@ -177,10 +205,124 @@
       --color-heat-band: var(--orange-700);
       --color-air-soft: var(--gray-800);
       --color-air-band: var(--teal-700);
-      --shadow-sm: none;
+      --shadow-sm: 0 0 0 1px var(--color-hairline);
       --shadow-md: none;
       --color-backdrop: rgb(0 0 0 / 60%);
     }
+  }
+
+  /* ---- sky: pages are painted with the sky of the hour (data-sky on <html>, set by the server in KST) ---- */
+  html {
+    --sky-top: #2f64b8;
+    --sky-mid: #4f82cf;
+    --sky-bottom: #6d97d6;
+    --sky: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 45%, var(--sky-bottom) 100%);
+    --glass: rgb(16 40 92 / 22%);
+    --glass-strong: rgb(16 40 92 / 34%);
+    --glass-line: rgb(255 255 255 / 18%);
+    --glass-hover: rgb(255 255 255 / 12%);
+    --on-sky: #fff;
+    --on-sky-muted: rgb(255 255 255 / 74%);
+    --on-sky-faint: rgb(255 255 255 / 45%);
+    --sun: #ffe08a;
+    --sky-ink: #1d4f91; /* text on white buttons */
+    --sheet: #17305c; /* opened cards: an opaque, deeper sky */
+    --blur-glass: blur(22px) saturate(140%);
+    --shadow-glass-inset: inset 0 0 0 1px var(--glass-line);
+    --z-behind: -1;
+    --level-good: #9fe3ff;
+    --level-ok: rgb(255 255 255 / 55%);
+    --level-bad: #ffb4a8;
+  }
+
+  :root[data-sky="dawn"] {
+    --sky-top: #3b4f8f;
+    --sky-mid: #7a78b4;
+    --sky-bottom: #c98a8a;
+    --glass: rgb(40 30 80 / 24%);
+    --glass-strong: rgb(40 30 80 / 36%);
+    --sky-ink: #3b3f7a;
+    --sheet: #2c2f62;
+  }
+
+  :root[data-sky="dusk"] {
+    --sky-top: #2b3f7a;
+    --sky-mid: #6f5a9c;
+    --sky-bottom: #c57a6a;
+    --glass: rgb(36 20 70 / 26%);
+    --glass-strong: rgb(36 20 70 / 38%);
+    --sky-ink: #3a2f6e;
+    --sheet: #2a2558;
+  }
+
+  :root[data-sky="night"] {
+    --sky-top: #0a1430;
+    --sky-mid: #16264f;
+    --sky-bottom: #2a3d6e;
+    --glass: rgb(255 255 255 / 8%);
+    --glass-strong: rgb(255 255 255 / 14%);
+    --sky-ink: #16264f;
+    --sheet: #121f42;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    /* dark mode keeps the night sky whatever the hour */
+    :root:not([data-theme="light"]) {
+      --sky-top: #0a1430;
+      --sky-mid: #16264f;
+      --sky-bottom: #2a3d6e;
+      --glass: rgb(255 255 255 / 8%);
+      --glass-strong: rgb(255 255 255 / 14%);
+      --sky-ink: #16264f;
+      --sheet: #121f42;
+    }
+  }
+
+  /* Everything on the sky: white text, glass surfaces, white primary buttons, sun-yellow for big good changes. */
+  .sky {
+    color-scheme: dark;
+
+    --color-bg: var(--sky-bottom);
+    --color-text: var(--on-sky);
+    --color-text-muted: var(--on-sky-muted);
+    --color-text-inverse: var(--sky-ink);
+    --color-surface: var(--glass);
+    --color-surface-sunken: var(--glass-strong);
+    --color-border: var(--glass-line);
+    --color-border-strong: var(--on-sky-faint);
+    --color-hairline: var(--glass-line);
+    --color-frost: var(--glass-strong);
+    --color-accent: var(--on-sky);
+    --color-accent-hover: var(--on-sky);
+    --color-accent-soft: var(--glass-strong);
+    --color-on-accent: var(--sky-ink);
+    --color-focus: var(--sun);
+    --color-good: var(--sun);
+    --color-track: var(--glass-line);
+    --color-verdict-over: var(--level-bad);
+    --color-verdict-over-bg: var(--glass-strong);
+    --color-verdict-mixed: var(--sun);
+    --color-verdict-mixed-bg: var(--glass-strong);
+    --color-verdict-under: var(--level-good);
+    --color-verdict-under-bg: var(--glass-strong);
+    --color-threshold: var(--level-bad);
+    --color-evidence-measured: var(--level-good);
+    --color-evidence-measured-bg: var(--glass-strong);
+    --color-evidence-model-measured: var(--on-sky);
+    --color-evidence-model-measured-bg: var(--glass-strong);
+    --color-evidence-model: var(--on-sky-muted);
+    --color-evidence-model-bg: var(--glass-strong);
+    --color-evidence-assumption: var(--sun);
+    --color-evidence-assumption-bg: var(--glass-strong);
+    --color-heat-soft: var(--glass-strong);
+    --color-air-soft: var(--glass-strong);
+    --color-heat: var(--orange-200);
+    --color-heat-band: rgb(255 195 163 / 45%);
+    --color-air: var(--teal-200);
+    --color-air-band: rgb(159 217 222 / 40%);
+    --color-backdrop: rgb(0 0 0 / 35%);
+    --shadow-sm: 0 0 0 1px var(--glass-line);
+    --shadow-md: 0 -10px 40px rgb(0 0 0 / 25%);
   }
 
   @media (prefers-reduced-motion: reduce) {

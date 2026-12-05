@@ -1,45 +1,33 @@
 {% extends "base.html" %}
+{% from "macros.html" import tip_row %}
 {% block title %}오늘 · 우리 집 겨울 가이드{% endblock %}
 {% block tab %}today{% endblock %}
 {% block main %}
-  {# "오늘" tab: what to do today. Live weather for the last result's complex, then that home's first moves. #}
+  {# "오늘" tab: what to do today, then this home's biggest changes for the winter. #}
   <div class="container container--narrow stack">
-    <header class="stack stack--tight">
-      <h1 class="summary__title">오늘</h1>
-      <p class="small muted">
-        {% if run %}지난번 계산한 우리 집 기준이에요.{% else %}서울 강서 기준이에요. 우리 집을 계산하면 단지 위치와 연식으로 바뀌어요.{% endif %}
-      </p>
-    </header>
+    <h1 class="visually-hidden">오늘</h1>
 
     <div data-today data-complex="{{ run.answers.complex if run else '' }}" data-era="{{ run.answers.era if run else '' }}"{% if strip.loading %} data-loading{% endif %}>
-      {% with t=strip.t, place=strip.place, scope=strip.scope, loading=strip.loading, compact=false %}{% include "partials/today.html" %}{% endwith %}
+      {% with t=strip.t, place=strip.place, scope=strip.scope, loading=strip.loading %}{% include "partials/today.html" %}{% endwith %}
     </div>
 
     {% if run and tips %}
-      <section class="section section--compact" aria-labelledby="today-tips">
-        <header class="section__header">
-          <h2 id="today-tips">우리 집에서 먼저 해볼 것</h2>
-          <p class="small muted">누르면 우리 집 결과에서 근거가 열려요.</p>
-        </header>
-        <ul class="qlist" role="list">
-          {% for t in tips %}
-            <li>
-              <a class="qrow qrow--{{ t.kind }}" href="/runs/{{ run.id }}{{ t.href }}">
-                <span class="qrow__title">{{ t.title }}</span>
-                <span class="qrow__answer">{{ t.detail }}</span>
-              </a>
-            </li>
-          {% endfor %}
+      <section class="section" aria-labelledby="today-tips">
+        <h2 id="today-tips" class="section__title">이번 겨울, 이것부터</h2>
+        <ul class="list" role="list">
+          {% for t in tips %}{{ tip_row(t, "/runs/" ~ run.id) }}{% endfor %}
         </ul>
       </section>
     {% elif run %}
-      <p><a class="button" href="/runs/{{ run.id }}">우리 집 결과 보기</a></p>
+      <a class="promo" href="/runs/{{ run.id }}">
+        <span class="promo__title">우리 집 결과 보기</span>
+      </a>
     {% else %}
-      <div class="callout callout--info">
-        <span class="callout__title">우리 집 기준으로 보려면</span>
-        <p>필수 4개만 답하면 오늘 할 일도 우리 집 결과에 맞춰 보여드려요.</p>
-        <p><a class="button button--primary" href="/start">우리 집으로 계산하기</a></p>
-      </div>
+      <section class="promo" aria-labelledby="promo">
+        <h2 id="promo" class="promo__title">우리 집에 맞춰 볼까요?</h2>
+        <p class="promo__sub">질문 4개면 이번 겨울 무엇부터 바꿀지 알려드려요</p>
+        <a class="button button--primary promo__button" href="/start">우리 집으로 계산하기</a>
+      </section>
     {% endif %}
   </div>
 {% endblock %}

@@ -5,7 +5,8 @@
 {%- endmacro %}
 
 {% macro chips(list) -%}
-  <span class="cluster">{% for c in list %}{{ chip(c) }}{% endfor %}</span>
+  {#- "초안 모델 v0" is a note for us, not for the reader: it stays in the evidence page. -#}
+  <span class="cluster">{% for c in list if c.mod != "draft" %}{{ chip(c) }}{% endfor %}</span>
 {%- endmacro %}
 
 {% macro range_bar(b, caption="") -%}
@@ -77,11 +78,11 @@
             {% for b in c.bars %}{{ labelled_bar(b.label, b, b.value, b.range) }}{% endfor %}
           </ul>
         {% else %}
-          {{ range_bar(c.bars[0], "막대: 5–95% 범위, 점: 중앙값") }}
+          {{ range_bar(c.bars[0], "점은 가운데 값, 띠는 대부분의 집이 들어가는 범위예요") }}
         {% endif %}
       </div>
       {% if c.caveat %}
-        <div class="callout callout--warn"><span class="callout__title">하지 않는 말</span>{{ c.caveat }}</div>
+        <div class="callout callout--warn"><span class="callout__title">참고</span>{{ c.caveat }}</div>
       {% endif %}
       {{ details(c.details) }}
     </article>
@@ -195,33 +196,34 @@
 </article>
 {%- endmacro %}
 
-{# ---- compact result: one-line question rows that open a detail sheet ---- #}
+{# ---- lists: one row per answer (action, what it changes, one number); the card opens as a sheet ---- #}
+
+{% set VERDICT_WORD = {"over": "기준 넘어요", "mixed": "집마다 달라요", "under": "괜찮아요"} %}
+
+{% macro row(href, name, sub="", value="", tier="mid", caption="", verdict=none, muted=false) -%}
+  <li>
+    {%- if href %}<a class="row" href="{{ href }}">{% else %}<div class="row{% if muted %} row--muted{% endif %}">{% endif %}
+      <span class="row__main">
+        <span class="row__title">{{ name }}</span>
+        {%- if sub %}<span class="row__sub">{{ sub }}</span>{% endif %}
+      </span>
+      {%- if value %}
+        <span class="row__value row__value--{{ tier }}">{{ value }}{% if caption %}<small>{{ caption }}</small>{% endif %}</span>
+      {%- elif verdict %}
+        <span class="row__verdict row__verdict--{{ verdict.mod }}">{{ VERDICT_WORD[verdict.mod] }}</span>
+      {%- endif %}
+    {%- if href %}</a>{% else %}</div>{% endif %}
+  </li>
+{%- endmacro %}
 
 {% macro my_verdict(c) -%}
-  {# The verdict on the row marked "우리 집", if any: the one number a row needs. #}
+  {#- The verdict on the row marked "우리 집", if any. -#}
   {% set ns = namespace(v=none) %}
   {% for r in c.rows or [] %}{% if r.me and r.verdict %}{% set ns.v = r.verdict %}{% endif %}{% endfor %}
   {% for rows in (c.groups or {}).values() %}
     {% for r in rows %}{% if r.me and r.verdict %}{% set ns.v = r.verdict %}{% endif %}{% endfor %}
   {% endfor %}
-  {% if ns.v %}<span class="qrow__me">우리 집</span>{{ chip(ns.v) }}{% endif %}
-{%- endmacro %}
-
-{% macro qrow(c, kind, answer=none) -%}
-  {% if c.applicable is defined and not c.applicable %}
-    <li class="qrow qrow--muted">
-      <span class="qrow__title">{{ c.title }}</span>
-      <span class="qrow__answer">해당 없음 · {{ c.reason }}</span>
-    </li>
-  {% else %}
-    <li>
-      <a class="qrow qrow--{{ kind }}" href="#{{ c.id }}">
-        <span class="qrow__title">{{ c.title }}</span>
-        <span class="qrow__answer">{{ answer if answer is not none else c.answer }}</span>
-        {% if caller is defined %}<span class="qrow__meta">{{ caller() }}</span>{% endif %}
-      </a>
-    </li>
-  {% endif %}
+  {{- row("#" ~ c.id, c.name or c.title, c.sub, verdict=ns.v) -}}
 {%- endmacro %}
 
 {% macro sheet(id, title) -%}
@@ -229,7 +231,11 @@
   <div class="sheet" id="{{ id }}" role="dialog" aria-modal="true" aria-label="{{ title }}" tabindex="-1">
     <a class="sheet__backdrop" href="#close" data-close tabindex="-1" aria-hidden="true"></a>
     <div class="sheet__panel">
-      <div class="sheet__bar"><a class="sheet__close" href="#close" data-close>닫기</a></div>
+      <div class="sheet__bar">
+        <a class="sheet__close" href="#close" data-close aria-label="닫기">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" /></svg>
+        </a>
+      </div>
       {{ caller() }}
     </div>
   </div>
@@ -237,16 +243,14 @@
 
 {% macro card_row(kind, c) -%}
   {# One list row for any card kind: heat, compare, tradeoff, air. #}
-  {% if kind == "heat" and c.applicable is defined and not c.applicable %}{{ qrow(c, "heat") }}
-  {% elif kind == "heat" %}
-    {% call qrow(c, "heat") %}<strong>{{ c.stat.value }}{{ c.stat.unit }}</strong>{{ chips(c.chips) }}{% endcall %}
-  {% elif kind == "compare" %}
-    {% call qrow(c, "heat") %}{{ chips(c.chips) }}{% endcall %}
-  {% elif kind == "tradeoff" %}
-    {% call qrow(c, "air", c.lever) %}{% if c.heat %}<strong>난방 {{ c.heat.value }}</strong>{% endif %}{{ my_verdict(c) }}{% endcall %}
-  {% else %}
-    {% call qrow(c, "air") %}{% set mine = my_verdict(c) %}{% if mine | trim %}{{ mine }}{% else %}{{ chips(c.chips) }}{% endif %}{% endcall %}
-  {% endif %}
+  {% if kind == "heat" and c.applicable is defined and not c.applicable %}{{ row("", c.name, "해당 없어요", muted=true) }}
+  {% elif kind == "heat" %}{{ row("#" ~ c.id, c.name, c.sub, c.value, c.tier, "줄어요") }}
+  {% elif kind == "compare" %}{{ row("#" ~ c.id, c.name, c.sub, c.value) }}
+  {% else %}{{ my_verdict(c) }}{% endif %}
+{%- endmacro %}
+
+{% macro tip_row(t, base="") -%}
+  {{ row(base ~ t.href, t.title, t.detail, t.value, t.tier, "줄어요" if t.value else "") }}
 {%- endmacro %}
 
 {% macro card_sheet(kind, c) -%}
@@ -258,4 +262,23 @@
       {% else %}{{ air_card(c, anchor=false) }}{% endif %}
     {% endcall %}
   {% endif %}
+{%- endmacro %}
+
+{# ---- today: hourly fine dust as bars; the best hour to open the window in sun yellow, the 35 line dashed ---- #}
+{% macro pm_chart(hourly) -%}
+  {% set n = hourly | length %}
+  {% set w, h, gap = 326, 96, 3 %}
+  {% set bw = (w - gap * (n - 1)) / n %}
+  {% set top = [50, hourly | map(attribute="pm") | max] | max %}
+  {% set clean = hourly | selectattr("pm", "le", 35) | list | length %}
+  <svg class="chart" viewBox="0 0 {{ w }} {{ h + 18 }}" role="img" aria-label="앞으로 {{ n }}시간 미세먼지. 기준 35 이하인 시간이 {{ clean }}시간">
+    {%- for x in hourly %}
+      {%- set bh = [3, x.pm / top * h] | max %}
+      <rect class="level--{{ 'best' if x.best else x.level }}" x="{{ '%.1f' % (loop.index0 * (bw + gap)) }}" y="{{ '%.1f' % (h - bh) }}" width="{{ '%.1f' % bw }}" height="{{ '%.1f' % bh }}" rx="3" />
+    {%- endfor %}
+    <line class="chart__limit" x1="0" x2="{{ w }}" y1="{{ '%.1f' % (h - 35 / top * h) }}" y2="{{ '%.1f' % (h - 35 / top * h) }}" />
+    {%- for i in [0, n // 4, n // 2, 3 * n // 4, n - 1] if i < n %}
+      <text class="chart__axis" x="{{ '%.1f' % (i * (bw + gap) + bw / 2) }}" y="{{ h + 14 }}" text-anchor="middle">{{ "지금" if i == 0 else hourly[i].hour ~ "시" }}</text>
+    {%- endfor %}
+  </svg>
 {%- endmacro %}

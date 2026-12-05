@@ -2,7 +2,10 @@
 {#- Which main tab this page belongs to: today | home | learn; "none" hides the tab bar (focused flows). -#}
 {% set active = self.tab() | trim %}
 {% set tabs = [("today", "/today", "오늘"), ("home", "/me", "우리 집"), ("learn", "/", "알아보기")] %}
-<html lang="ko">
+{#- the sky of the hour in Seoul; ?sky=dawn|day|dusk|night previews another -#}
+{% set asked = request.query_params.get("sky", "") if request else "" %}
+{% set phase = asked if asked in ("dawn", "day", "dusk", "night") else sky() %}
+<html lang="ko" data-sky="{{ phase }}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -15,14 +18,15 @@
     <link rel="apple-touch-icon" href="{{ asset('icons/apple-touch-icon.png') }}" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="겨울 가이드" />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1a2029" media="(prefers-color-scheme: dark)" />
+    {#- the top colour of each sky (tokens.css), so the phone's status bar blends in -#}
+    <meta name="theme-color" content="{{ {'dawn': '#3b4f8f', 'day': '#2f64b8', 'dusk': '#2b3f7a', 'night': '#0a1430'}[phase] }}" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a1430" media="(prefers-color-scheme: dark)" />
     <link rel="stylesheet" href="{{ asset('css/tokens.css') }}" />
     <link rel="stylesheet" href="{{ asset('css/base.css') }}" />
     <link rel="stylesheet" href="{{ asset('css/components.css') }}" />
     {% block head %}{% endblock %}{% if false %}{% block tab %}{% endblock %}{% endif %}
   </head>
-  <body>
+  <body class="sky">
     <a class="visually-hidden" href="#main">본문으로 건너뛰기</a>
     <header class="site-header">
       <div class="container site-header__inner">
@@ -38,10 +42,8 @@
     </header>
     <main id="main" class="page">{% block main %}{% endblock %}</main>
     <footer class="site-footer">
-      <div class="container stack stack--tight">
-        <p>숫자는 모두 모델이나 실측 연구에서 나온 범위예요. 요금(원)이나 가스량이 아니라 방에 공급된 난방열 기준이에요.</p>
-        <p><a href="/evidence">계산 근거 전체</a> · <a href="/design">디자인 시스템</a></p>
-        <p>대상: 서울 아파트, 온수 바닥난방, 59·84㎡. 계산 날씨: {{ BASIS }}(12월 8일–2월 28일).</p>
+      <div class="container">
+        <p><a href="/evidence">어떻게 계산했나요</a> · <a href="/design">디자인 시스템</a></p>
       </div>
     </footer>
     {% if active != "none" %}

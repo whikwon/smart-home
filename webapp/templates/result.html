@@ -1,42 +1,33 @@
 {% extends "base.html" %}
-{% block title %}결과 · 우리 집 겨울 가이드{% endblock %}
+{% block title %}{{ home }} · 우리 집 겨울 가이드{% endblock %}
 {% block tab %}home{% endblock %}
 {% block main %}
-  {# Phone-first: summary, "try first" and one switchable list fit in about two screens. Every card opens as a sheet. #}
-  <div class="container container--narrow stack" data-run="{{ run.id }}">
-    <section class="summary summary--compact" aria-labelledby="summary-title">
-      <div class="stack stack--tight">
-        <h1 id="summary-title" class="summary__title">우리 집 결과</h1>
-        <p class="summary__facts summary__facts--scroll">
-          {% for f in profile %}<span class="chip chip--model chip--plain">{{ f }}</span>{% endfor %}
-        </p>
-        <p class="small muted">
-          생활 질문 {{ total }}개 중 {{ answered }}개에 답했어요. <a href="/start?from={{ run.id }}">답 바꾸기</a>
-        </p>
+  {# Phone-first: who this is, what to change first, then one list at a time. Every row opens its card as a sheet. #}
+  <div class="container container--narrow stack stack--loose" data-run="{{ run.id }}">
+    <header class="page-head page-head--split">
+      <div>
+        <h1 class="large-title">{{ home }}</h1>
+        <p class="page-sub">{{ spec }}</p>
       </div>
-      <div data-part="summary">
-        {# No total (kWh/m2): the post-freeze Magok check put it out of range, so v1 shows % only
-           (docs/model-spec-v1.md §6, docs/magok-v1check-results.md). #}
-        {% if heat %}
-          <details class="hint">
-            <summary class="hint__summary">난방 총량은 왜 없나요?</summary>
-            <p class="small muted">
-              아래 숫자는 모두 우리 집 겨울 난방열이 몇 % 바뀌는지예요.
-              총량(kWh)은 서울 아파트 단지 실측과 비교했더니 계산이 1.6–1.8배 높게 나와서 보여주지 않아요.
-              층이나 햇빛에 따른 차이는 실측과 맞았어요.
-            </p>
-          </details>
-        {% endif %}
-      </div>
-    </section>
+      <a class="button button--small" href="/start?from={{ run.id }}">수정</a>
+    </header>
+
+    {% if narrow %}
+      {# One nudge instead of a list: answering habits narrows the ranges. #}
+      <a class="nudge" href="/start?from={{ run.id }}#q-{{ narrow[0].key }}">
+        <span class="nudge__count" aria-hidden="true">{{ narrow | length }}</span>
+        <span class="row__main">
+          <span class="row__title">생활 습관 {{ narrow | length }}개만 더 알려주세요</span>
+          <span class="row__sub">답하면 우리 집 숫자가 더 정확해져요</span>
+        </span>
+      </a>
+    {% endif %}
 
     <div data-part-slot="top" data-state="{{ run.air.state }}">{% include "partials/tips.html" %}</div>
 
-    <div data-today data-compact data-complex="{{ run.answers.complex }}" data-era="{{ run.answers.era }}"{% if strip.loading %} data-loading{% endif %}>{% with t=strip.t, place=strip.place, scope=strip.scope, loading=strip.loading, compact=true %}{% include "partials/today.html" %}{% endwith %}</div>
-
     {# One list at a time. The server draws the chosen tab (?tab=), so the page never rearranges after load;
        result.js only switches in place and keeps the URL in step, so back and reload return to the same list. #}
-    <section class="stack results" aria-label="질문별 결과" data-show="{{ tab }}">
+    <section class="stack results" aria-label="항목별 결과" data-show="{{ tab }}">
       <nav class="segmented" aria-label="결과 보기" data-tabs>
         {% for key, label in result_tabs.items() %}
           <a class="segmented__item" href="?tab={{ key }}" data-tab="{{ key }}"{% if key == tab %} aria-current="true"{% endif %}>{{ label }}</a>
@@ -50,33 +41,6 @@
       <div class="stack" data-part-slot="air" data-state="{{ run.air.state }}">
         {% include "partials/air.html" %}
       </div>
-    </section>
-
-    <section class="more" aria-label="더 알아보기">
-      {% if narrow %}
-        <details class="more__item">
-          <summary class="more__summary" id="narrow">답하면 범위가 좁아지는 질문 <span class="more__count">{{ narrow | length }}</span></summary>
-          <p class="small muted">기본값의 근거가 없어서(D) 결과 범위를 넓히고 있어요.</p>
-          <ul class="qlist" role="list">
-            {% for q in narrow %}
-              <li>
-                <a class="qrow" href="/start?from={{ run.id }}#q-{{ q.key }}">
-                  <span class="qrow__title">{{ q.title }}</span>
-                  <span class="qrow__answer">{{ q.why }}</span>
-                </a>
-              </li>
-            {% endfor %}
-          </ul>
-        </details>
-      {% endif %}
-      <details class="more__item">
-        <summary class="more__summary" id="not">아직 답하지 않는 질문 <span class="more__count">{{ not_answered | length }}</span></summary>
-        <ul class="qlist" role="list">
-          {% for q, why in not_answered %}
-            <li class="qrow qrow--muted"><span class="qrow__title">{{ q }}</span><span class="qrow__answer">{{ why }}</span></li>
-          {% endfor %}
-        </ul>
-      </details>
     </section>
   </div>
 {% endblock %}

@@ -84,7 +84,7 @@ def snapshot() -> tuple[dict[str, tuple[str, str]], dict]:
             break
         time.sleep(0.5)
     for _ in range(600):  # the reference home behind the topic pages
-        if "qrow__answer--fact" in client.get("/").text:
+        if "ppm" in client.get("/").text:  # reference numbers are in the topic rows
             break
         time.sleep(0.5)
     paths = {"p-home": "/", **{f"p-learn-{t.slug}": f"/learn/{t.slug}" for t in learn.TOPICS},
@@ -158,7 +158,7 @@ def build(pages: dict[str, tuple[str, str]], answers: dict) -> str:
                 for pid, (title, body) in pages.items()]
     missing = ('<div id="p-missing" data-preview-page data-title="미리보기에 없는 화면" hidden>'
                '<main class="page"><div class="container container--narrow stack">'
-               '<h1 class="summary__title">미리보기에 없는 화면이에요</h1>'
+               '<h1 class="large-title">미리보기에 없는 화면이에요</h1>'
                '<p class="muted">이 파일에는 주요 화면만 들어 있어요.</p>'
                '<p><a class="button" href="javascript:history.back()">돌아가기</a></p></div></main></div>')
     return f"""<!doctype html>
