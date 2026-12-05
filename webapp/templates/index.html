@@ -1,76 +1,33 @@
 {% extends "base.html" %}
-{% from "macros.html" import chip %}
+{% from "macros.html" import row %}
+{% block title %}알아보기 · 우리 집 겨울 가이드{% endblock %}
 {% block tab %}learn{% endblock %}
 {% block main %}
-  {# Phone-first: what this is, today's outside, six topics as rows; reading guides folded; one pinned action. #}
-  <div class="container container--narrow stack">
-    <section class="stack stack--tight">
-      <p class="section__eyebrow">서울 아파트 · 겨울 난방과 실내 공기</p>
-      <h1 class="summary__title">겨울 우리 집 공기와 난방, 궁금한 것부터 알아보세요</h1>
-      <p class="small muted">모든 숫자는 범위와 근거 수준을 함께 보여드려요. 센서는 필요 없어요.</p>
-    </section>
+  {# Phone-first: a large title, one invitation to make it personal, then the six questions people ask. #}
+  <div class="container container--narrow stack stack--loose">
+    <header class="page-head">
+      <h1 class="large-title">알아보기</h1>
+    </header>
 
-    <div data-today data-compact{% if strip.loading %} data-loading{% endif %}>{% with t=strip.t, place=strip.place, scope=strip.scope, loading=strip.loading, compact=true %}{% include "partials/today.html" %}{% endwith %}</div>
+    {% if run %}
+      <a class="promo" href="/runs/{{ run.id }}">
+        <span class="promo__title">우리 집 결과 보기</span>
+        <span class="promo__sub">지난번 계산한 우리 집 숫자예요</span>
+      </a>
+    {% else %}
+      <section class="promo" aria-labelledby="promo">
+        <h2 id="promo" class="promo__title">우리 집 숫자로 보기</h2>
+        <p class="promo__sub">질문 4개면 우리 집에 맞춰 계산해요</p>
+        <a class="button button--primary promo__button" href="/start">시작하기</a>
+      </section>
+    {% endif %}
 
-    <section class="section section--compact" aria-labelledby="learn">
-      <header class="section__header">
-        <h2 id="learn">겨울 집, 이것부터 알아두세요</h2>
-        <p class="small muted">숫자는 기준 집(2011–2014년쯤 준공, 84㎡, 중간층)으로 계산한 값이에요.</p>
-      </header>
-      <ul class="qlist" role="list">
-        {% for t, fact in topics %}
-          <li>
-            <a class="qrow" href="/learn/{{ t.slug }}">
-              <span class="qrow__title">{{ t.title }}</span>
-              {% if fact %}<span class="qrow__answer qrow__answer--fact">{{ fact }}</span>{% else %}<span class="qrow__answer">{{ t.lead }}</span>{% endif %}
-            </a>
-          </li>
-        {% endfor %}
+    <section class="section" aria-labelledby="learn">
+      <h2 id="learn" class="section__title">겨울 집, 궁금한 것</h2>
+      <ul class="list" role="list">
+        {% for t, fact in topics %}{{ row("/learn/" ~ t.slug, t.title, fact or t.lead) }}{% endfor %}
       </ul>
+      <p class="footnote">숫자는 기준 집(84㎡ · 중간층 · 2011–2014년 준공)으로 계산했어요.</p>
     </section>
-
-    <section class="more" aria-label="더 알아보기">
-      <details class="more__item">
-        <summary class="more__summary" id="how">결과는 이렇게 읽어요 <span class="more__count">3</span></summary>
-        <ul class="qlist" role="list">
-          <li class="qrow">
-            <span class="qrow__title">숫자에는 항상 범위가 있어요</span>
-            <span class="small muted">같은 조건의 집 40곳을 계산해서 가운데 값(점)과 5–95% 범위(띠)를 보여드려요. 범위가 넓으면 집마다 많이 다르다는 뜻이에요.</span>
-          </li>
-          <li class="qrow">
-            <span class="qrow__title">근거 수준을 같이 적어요</span>
-            <span class="qrow__meta">
-              {{ chip({"mod": "measured", "label": "실측", "desc": ""}) }}
-              {{ chip({"mod": "model-measured", "label": "모델 + 실측 방향 확인", "desc": ""}) }}
-              {{ chip({"mod": "model", "label": "모델 추정", "desc": ""}) }}
-              {{ chip({"mod": "assumption", "label": "가정(D) 포함", "desc": ""}) }}
-            </span>
-          </li>
-          <li class="qrow">
-            <span class="qrow__title">확실할 때만 권해요</span>
-            <span class="qrow__meta">
-              {{ chip({"mod": "over", "label": "기준 넘음", "desc": ""}) }}
-              {{ chip({"mod": "mixed", "label": "집마다 다름", "desc": ""}) }}
-              {{ chip({"mod": "under", "label": "기준 아래", "desc": ""}) }}
-            </span>
-            <span class="small muted">공기질은 범위 전체가 기준선 한쪽에 있을 때만 권해요. 걸치면 측정을 권해요.</span>
-          </li>
-        </ul>
-      </details>
-      <details class="more__item">
-        <summary class="more__summary" id="not">아직 답하지 않는 질문 <span class="more__count">{{ not_answered | length }}</span></summary>
-        <p class="small muted">모르는 것을 아는 척하지 않으려고, 아래 질문에는 아직 숫자를 드리지 않아요.</p>
-        <ul class="qlist" role="list">
-          {% for q, why in not_answered %}
-            <li class="qrow qrow--muted"><span class="qrow__title">{{ q }}</span><span class="qrow__answer">{{ why }}</span></li>
-          {% endfor %}
-        </ul>
-      </details>
-    </section>
-
-    <div class="cta-bar">
-      <p class="cta-bar__text">단지를 찾거나 필수 4개(준공 연도, 면적, 층, 끝 세대)만 답하면 돼요.</p>
-      <a class="button button--primary cta-bar__button" href="/start">우리 집으로 계산하기</a>
-    </div>
   </div>
 {% endblock %}

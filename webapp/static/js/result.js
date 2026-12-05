@@ -1,5 +1,7 @@
 // Result page: poll the run until each part is done, then swap in the server-rendered fragment.
 // Without JS a manual reload shows the same result; the tabs and cards still work as plain links.
+import { initPixels } from "./pixel.js";
+
 const root = document.querySelector("[data-run]");
 const results = document.querySelector("[data-show]");
 const tabs = document.querySelector("[data-tabs]");
@@ -26,6 +28,7 @@ const swap = async (runId, part, state) => {
   if (!response.ok) return;
   slot.innerHTML = await response.text();
   slot.dataset.state = state;
+  initPixels(slot);
 };
 
 const poll = async (runId) => {

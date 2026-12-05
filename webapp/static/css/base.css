@@ -21,8 +21,19 @@
     font-family: var(--font-family-base);
     font-size: var(--font-size-md);
     line-height: var(--line-height-normal);
+    letter-spacing: var(--letter-spacing-body);
+    -webkit-font-smoothing: antialiased;
     word-break: keep-all;
     overflow-wrap: anywhere;
+  }
+
+  /* The sky stays still behind the scrolling page (fixed backgrounds do not work on iOS, a fixed layer does). */
+  .sky::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-behind);
+    background: var(--sky);
   }
 
   h1,
@@ -30,8 +41,10 @@
   h3,
   h4 {
     margin: 0;
+    font-family: var(--font-family-display);
     line-height: var(--line-height-tight);
     font-weight: var(--font-weight-bold);
+    letter-spacing: var(--letter-spacing-display);
   }
 
   h1 {
@@ -57,11 +70,13 @@
 
   a {
     color: var(--color-accent);
+    text-decoration: none;
     text-underline-offset: 0.2em;
   }
 
   a:hover {
     color: var(--color-accent-hover);
+    text-decoration: underline;
   }
 
   [id] {

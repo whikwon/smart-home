@@ -1,9 +1,38 @@
 {% extends "base.html" %}
-{% block title %}근거 · 우리 집 겨울 가이드{% endblock %}
+{% from "macros.html" import chip, row %}
+{% block title %}어떻게 계산했나요 · 우리 집 겨울 가이드{% endblock %}
 {% block main %}
-  <div class="container">
+  {# Everything about method lives here, so the other screens can stay short. #}
+  <div class="container container--narrow stack stack--loose">
+    <header class="page-head">
+      <h1 class="large-title">어떻게 계산했나요</h1>
+    </header>
+
+    <section class="section" aria-labelledby="read">
+      <h2 id="read" class="section__title">숫자 읽는 법</h2>
+      <div class="prose">
+        <p>같은 조건의 집 40곳을 계산해서 가운데 값을 보여드려요. 카드를 열면 점(가운데 값)과 띠(대부분의 집이 들어가는 5–95% 범위)가 나와요.</p>
+        <p>난방은 요금(원)이나 가스량이 아니라 방에 들어간 난방열 기준이에요. 계산 날씨는 {{ BASIS }}(12월 8일–2월 28일)예요. 대상은 서울 아파트, 온수 바닥난방, 59·84㎡예요.</p>
+        <p>난방 총량(kWh)은 보여주지 않아요. 서울 아파트 단지 실측과 비교했더니 1.6–1.8배 높게 나왔어요. 층이나 햇빛에 따른 차이(%)는 실측과 맞았어요.</p>
+        <p>공기는 범위 전체가 기준선 한쪽에 있을 때만 권해요. 걸치면 "집마다 달라요"라고 하고 측정을 권해요. 주택에는 법정 기준이 없어서 다중이용시설 기준(CO₂ 1,000ppm, 미세먼지 35µg/㎥)을 참고했어요.</p>
+      </div>
+      <p class="cluster">
+        {{ chip({"mod": "measured", "label": "실측", "desc": ""}) }}
+        {{ chip({"mod": "model-measured", "label": "모델 + 실측 방향 확인", "desc": ""}) }}
+        {{ chip({"mod": "model", "label": "모델 추정", "desc": ""}) }}
+        {{ chip({"mod": "assumption", "label": "가정(D) 포함", "desc": ""}) }}
+      </p>
+    </section>
+
+    <section class="section" aria-labelledby="not">
+      <h2 id="not" class="section__title">아직 답하지 않는 질문</h2>
+      <ul class="list" role="list">
+        {% for q, why in not_answered %}{{ row("", q, why) }}{% endfor %}
+      </ul>
+    </section>
+
     <article class="prose">
-      <p class="section__eyebrow">계산 근거 · docs/logic-overview.md를 그대로 보여줍니다</p>
+      <p class="section__eyebrow">계산 근거 전체 · docs/logic-overview.md</p>
       {{ body | safe }}
     </article>
   </div>

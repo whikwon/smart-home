@@ -68,6 +68,15 @@ def test_today_advice():
     assert t["mould"][0] < t["mould"][1] and t["mould"][0] < t["cond"][0]
     assert t["best"]["ok"] and t["best"]["hour"] in range(13, 16) and t["best"]["day"] == "오늘"  # warm, clean hours
     assert today.advice(_raw(fetched=time.time() - 4 * 3600), (0.25, 0.26), now=now)["stale"]
+    # the hourly strip and chart: the next 24 hours, the best hour marked once, levels by the PM2.5 bands
+    assert len(t["hourly"]) == 24 and [h["hour"] for h in t["hourly"] if h["best"]] == [t["best"]["hour"]]
+    assert {h["level"] for h in t["hourly"]} <= {"good", "ok", "bad"} and t["t_high"] >= t["t_low"]
+
+
+def test_sky_phase():
+    at = lambda h: dt.datetime(2026, 1, 10, h, tzinfo=today.KST)  # noqa: E731
+    assert [today.sky_phase(at(h)) for h in (5, 6, 9, 15, 16, 19, 23)] == \
+        ["night", "dawn", "day", "day", "dusk", "night", "night"]
 
 
 def test_today_keeps_last_value_when_fetch_fails():
@@ -186,30 +195,32 @@ def test_pages_end_to_end(tmp_path, monkeypatch):
     assert client.cookies.get(main.LAST_RUN) == run_id  # the "우리 집" tab now reopens this result
     assert client.get("/me", follow_redirects=False).headers["location"] == url
     assert f"/runs/{run_id}#" in client.get("/today").text  # today's first moves link into this result
-    assert "효과 큰 순서" in page and "잘 때 안방 문" in page and "답하면 범위가 좁아지는 질문" in page
-    assert "먼저 해볼 것" in page and complexes.get(code).name in page and "(추정)" in page
+    assert "설정온도 1도 낮추기" in page and "잘 때 안방 문" in page and "더 알려주세요" in page
+    assert "이번 겨울, 이것부터" in page and complexes.get(code).name in page
+    assert 'class="pixel pixel--row" data-pixel="thermo"' in page  # the heating tip row carries its scene
     assert client.get(f"/runs/{run_id}/part/top").status_code == 200
     # The chosen result list is drawn by the server, so back and reload come back to it without moving.
     assert 'data-show="heat"' in page
     air_tab = client.get(url, params={"tab": "air"}).text
     assert 'data-show="air"' in air_tab and 'data-tab="air" aria-current="true"' in air_tab
     assert 'data-show="heat"' in client.get(url, params={"tab": "nope"}).text
-    # Weather strip: in place when the forecast is cached, otherwise a same-shape placeholder that JS fills.
+    # Weather (today tab only): in place when the forecast is cached, otherwise a same-shape placeholder JS fills.
     monkeypatch.setattr(main.today, "peek", lambda *_: (True, _raw()))
-    for path in ("/", url, "/today"):
-        html = client.get(path).text
-        assert "data-loading" not in html and "가습 상한" in html, path
+    html = client.get("/today").text
+    assert "data-loading" not in html and "오늘 밤 최저" in html and "today__headline" in html
+    # dot-art slots: the window, the humidifier and the fine dust scene that matches today's reading
+    assert 'data-pixel="win"' in html and 'data-pixel="humid"' in html and 'data-pixel="dust-bad"' in html
     monkeypatch.setattr(main.today, "peek", lambda *_: (False, None))
-    for path in ("/", url, "/today"):
-        html = client.get(path).text
-        assert "data-loading" in html and "불러오는 중" in html, path
-    assert "가습 상한" in client.get("/today/strip", params={"complex": code, "era": "2009"}).text
+    html = client.get("/today").text
+    assert "data-loading" in html and "불러오는 중" in html
+    assert "오늘 밤 최저" in client.get("/today/strip", params={"complex": code, "era": "2009"}).text
     assert client.get("/learn/nothing").status_code == 404
     for _ in range(100):  # the reference run behind the knowledge pages
-        if "qrow__answer--fact" in (home := client.get("/").text):
+        if "ppm" in (home := client.get("/").text):  # the reference numbers under the topic rows
             break
         time.sleep(0.05)
-    assert "qrow__answer--fact" in home and "card--air" in client.get("/learn/bedroom").text
+    assert "ppm" in home and "card--air" in client.get("/learn/bedroom").text
+    assert "아직 답하지 않는 질문" in client.get("/evidence").text  # method notes moved off the main screens
     assert client.get(f"/runs/{run_id}/part/air").status_code == 200
     assert client.post("/runs", data={"comfort": "hot"}).status_code == 200  # re-renders the form with an error
     assert client.get("/runs/doesnotexist").status_code == 404
@@ -250,6 +261,8 @@ def test_app_shell_and_pwa():
     home, start = client.get("/").text, client.get("/start").text
     assert 'class="tabbar"' in home and 'href="/" aria-current="page"' in home
     assert 'class="tabbar"' not in start  # the question flow hides the tab bar
+    assert 'data-sky="' in home and 'data-sky="dusk"' in client.get("/", params={"sky": "dusk"}).text
+    assert 'data-sky="nope"' not in client.get("/", params={"sky": "nope"}).text
     m = client.get("/manifest.webmanifest")
     assert m.headers["content-type"].startswith("application/manifest+json")
     icons = m.json()["icons"]

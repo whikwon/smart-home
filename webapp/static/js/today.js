@@ -1,5 +1,7 @@
 // Today's weather strip. Pages render it in place when the server already has today's forecast;
 // otherwise they render a same-size placeholder (data-loading) and this fills it in, so nothing below moves.
+import { initPixels } from "./pixel.js";
+
 for (const slot of document.querySelectorAll("[data-today][data-loading]")) {
   const params = new URLSearchParams();
   if (slot.dataset.complex) params.set("complex", slot.dataset.complex);
@@ -14,6 +16,7 @@ for (const slot of document.querySelectorAll("[data-today][data-loading]")) {
       const details = slot.querySelector("details");
       if (details) details.open = open; // keep it as the reader left it
       delete slot.dataset.loading;
+      initPixels(slot);
     })
     .catch(() => {
       // keep the placeholder: the page works without it

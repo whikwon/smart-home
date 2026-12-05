@@ -1,28 +1,10 @@
-{# "Try these first": the biggest heating lever plus the air changes where this home's habit is on the wrong side. #}
-<section class="section section--compact" aria-labelledby="tips">
-  <header class="section__header">
-    <h2 id="tips">우리 집에서 먼저 해볼 것</h2>
-    <p class="small muted">지금 습관에서 바꾸면 차이가 큰 것만 골랐어요. 누르면 근거가 열려요.</p>
-  </header>
-  <ol class="tips" role="list">
-    {% for t in tips %}
-      <li>
-        <a class="tips__item tips__item--{{ t.kind }}" href="{{ t.href }}">
-          <span class="tips__title">{{ t.title }}</span>
-          <span class="tips__detail">{{ t.detail }}</span>
-        </a>
-      </li>
-    {% endfor %}
-    {% if not air %}
-      <li class="tips__item tips__item--pending">
-        <span class="tips__title">공기질 계산 중</span>
-        <span class="tips__detail">약 1분 뒤 방문, 요리, 가습, 환기장치에서 바꿀 것이 여기에 더해져요.</span>
-      </li>
-    {% elif not air.tips %}
-      <li class="tips__item tips__item--pending">
-        <span class="tips__title">공기질은 지금 습관이 괜찮아요</span>
-        <span class="tips__detail">방문, 요리, 가습에서 기준을 넘는 쪽에 있는 습관이 없었어요.</span>
-      </li>
-    {% endif %}
-  </ol>
+{# "This winter, start here": the biggest heating lever plus the air changes where this home's habit is on the wrong side. #}
+{% from "macros.html" import tip_row, row %}
+<section class="section" aria-labelledby="tips">
+  <h2 id="tips" class="section__title">이번 겨울, 이것부터</h2>
+  <ul class="list" role="list">
+    {% for t in tips %}{{ tip_row(t) }}{% endfor %}
+    {% if not air %}{{ row("", "공기는 계산하고 있어요", "1분쯤 걸려요", muted=true) }}
+    {% elif not air.tips %}{{ row("", "공기는 지금 습관이 괜찮아요", muted=true) }}{% endif %}
+  </ul>
 </section>
