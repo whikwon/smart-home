@@ -1,0 +1,32 @@
+{# The map sheet: South Korea large, each region's fine dust (dot colour = grade) and temperature now, the home as
+   the sun-yellow dot; then the same as a list with the weather in words. Rows: today.regions(), main._region_view. #}
+<div class="regions__body">
+  <svg class="regions__map" viewBox="{{ korea.VIEW }}" role="img" aria-label="지금 지역별 기온과 미세먼지">
+    <path class="today__land" d="{{ korea.PATH }}" />
+    {%- for r in regions or [] %}
+      <g class="regions__place">
+        <circle class="regions__dot regions__dot--{{ r.grade }}" cx="{{ r.xy[0] }}" cy="{{ r.xy[1] }}" r="3" />
+        <text class="regions__label" x="{{ r.xy[0] + r.label[0] }}" y="{{ r.xy[1] + r.label[1] }}" text-anchor="{{ r.label[2] }}">
+          {{- r.name }} <tspan class="regions__temp">{{ r.temp if r.temp is not none else "–" }}°</tspan></text>
+      </g>
+    {%- endfor %}
+    <circle class="today__pulse" cx="{{ pin[0] }}" cy="{{ pin[1] }}" r="2.4" />
+    <circle class="today__pin" cx="{{ pin[0] }}" cy="{{ pin[1] }}" r="2.4" />
+  </svg>
+  {% if regions %}
+    <ul class="regions__list" role="list">
+      {%- for r in regions %}
+        <li class="regions__row">
+          <span class="regions__name">{{ r.name }}</span>
+          <span class="regions__value">{{ r.temp if r.temp is not none else "–" }}°</span>
+          <span class="regions__sky"><i class="regions__chip regions__dot--{{ r.grade }}" aria-hidden="true"></i>{{ r.band }}{% if r.sky %} · {{ r.sky.text }}{% endif %}</span>
+        </li>
+      {%- endfor %}
+    </ul>
+    <p class="regions__note">점 색은 미세먼지(PM2.5) · 노란 점이 우리 집</p>
+  {% elif regions is none %}
+    <p class="regions__note">불러오는 중</p>
+  {% else %}
+    <p class="regions__note">지역 날씨를 불러오지 못했어요</p>
+  {% endif %}
+</div>

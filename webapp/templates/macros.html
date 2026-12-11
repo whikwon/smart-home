@@ -207,7 +207,7 @@
 
 {# which dot scene goes with which "this winter, start here" action (the tip's card anchor) #}
 {% set PIXEL_FOR = {"#setpoint": "thermo", "#day-away": "thermo", "#close-room": "thermo", "#away-days": "thermo",
-                    "#windows": "win", "#door": "door", "#vent-tradeoff": "vent", "#cooking": "hood",
+                    "#windows": "win", "#door": "door", "#vent-tradeoff": "vent", "#airing-tradeoff": "win", "#cooking": "hood",
                     "#humidity": "humid"} %}
 
 {% macro row(href, name, sub="", value="", tier="mid", caption="", verdict=none, muted=false, scene="") -%}
@@ -257,11 +257,26 @@
   {% if kind == "heat" and c.applicable is defined and not c.applicable %}{{ row("", c.name, c.na or "해당 없어요", muted=true) }}
   {% elif kind == "heat" %}{{ row("#" ~ c.id, c.name, c.sub, c.value, c.tier, "줄어요") }}
   {% elif kind == "compare" %}{{ row("#" ~ c.id, c.name, c.sub, c.value) }}
+  {% elif kind == "tradeoff" and c.effects %}{{ tip_row(dict(href="#" ~ c.id, title=c.name, effects=c.effects)) }}
   {% else %}{{ my_verdict(c) }}{% endif %}
 {%- endmacro %}
 
 {% macro tip_row(t, base="") -%}
-  {{ row(base ~ t.href, t.title, t.detail, t.value, t.tier, "줄어요" if t.value else "", scene=PIXEL_FOR.get(t.href, "")) }}
+  {#- an action, then what it does, one line per result: ▲ what the household gets (green) · ▼ what it costs (amber) -#}
+  <li>
+    <a class="row row--pixel tip" href="{{ base ~ t.href }}">
+      {%- set scene = PIXEL_FOR.get(t.href, "") %}{% if scene %}{{ pixel(scene) }}{% endif %}
+      <span class="row__main">
+        <span class="row__title">{{ t.title }}</span>
+        {%- for e in t.effects or [] %}
+          <span class="tip__effect tip__effect--{{ e.way }}"><span class="tip__arrow" aria-hidden="true">{{ "▲" if e.way == "gain" else "▼" }}</span>
+            <span class="visually-hidden">{{ "좋은 점" if e.way == "gain" else "대가" }}: </span>{{ e.what }} <b>{{ e.amount }}</b>{{ "" if e.tail.startswith("으로") else " " }}{{ e.tail }}
+            </span>
+          {%- if e.note %}<span class="tip__note">{{ e.note }}</span>{% endif %}
+        {%- endfor %}
+      </span>
+    </a>
+  </li>
 {%- endmacro %}
 
 {% macro card_sheet(kind, c) -%}
@@ -275,21 +290,85 @@
   {% endif %}
 {%- endmacro %}
 
-{# ---- today: hourly fine dust as bars; the best hour to open the window in sun yellow, the 35 line dashed ---- #}
-{% macro pm_chart(hourly) -%}
+{# ---- today's sheet: the next 24 hours, temperature as a line over fine dust as bars (one column per hour). The
+   recommended hour is a sun-yellow column through both; now and that hour carry their values. ---- #}
+{% macro hours_chart(hourly) -%}
   {% set n = hourly | length %}
-  {% set w, h, gap = 326, 96, 3 %}
-  {% set bw = (w - gap * (n - 1)) / n %}
-  {% set top = [50, hourly | map(attribute="pm") | max] | max %}
-  {% set clean = hourly | selectattr("pm", "le", 35) | list | length %}
-  <svg class="chart" viewBox="0 0 {{ w }} {{ h + 18 }}" role="img" aria-label="앞으로 {{ n }}시간 미세먼지. 기준 35 이하인 시간이 {{ clean }}시간">
-    {%- for x in hourly %}
-      {%- set bh = [3, x.pm / top * h] | max %}
-      <rect class="level--{{ 'best' if x.best else x.level }}" x="{{ '%.1f' % (loop.index0 * (bw + gap)) }}" y="{{ '%.1f' % (h - bh) }}" width="{{ '%.1f' % bw }}" height="{{ '%.1f' % bh }}" rx="3" />
+  {% set w, col = 326, 326 / n %}
+  {% set t_top, t_h, p_top, p_h = 36, 40, 112, 64 %}
+  {% set temps = hourly | map(attribute="temp1") | list %}
+  {% set lo, hi = temps | min, temps | max %}
+  {% set span = [hi - lo, 1] | max %}
+  {% set pm_top = [50, hourly | map(attribute="pm") | max] | max %}
+  {% set best = (hourly | selectattr("best") | list | first) %}
+  {% set bi = hourly.index(best) if best else -1 %}
+  {% set marks = [0] + ([bi] if bi > 0 else []) %}
+  {%- macro anchor(i) %}{{ 'start' if i == 0 else 'middle' }}{% endmacro %}
+  {%- macro tx(i) %}{{ '%.1f' % (i * col + col / 2) }}{% endmacro %}
+  {%- macro ty(v) %}{{ '%.1f' % (t_top + (hi - v) / span * t_h) }}{% endmacro %}
+  <svg class="hours-chart" viewBox="0 0 {{ w }} {{ p_top + p_h + 20 }}" role="img"
+    aria-label="앞으로 {{ n }}시간 기온 {{ lo }}–{{ hi }}°, 미세먼지 {{ hourly | map(attribute='pm') | min }}–{{ hourly | map(attribute='pm') | max }}{% if best %}, 창 열기 {{ best.hour }}시{% endif %}">
+    <text class="hours-chart__band" x="0" y="12">기온</text>
+    <text class="hours-chart__band" x="0" y="{{ t_top + t_h + 18 }}">미세먼지</text>
+    {% if best %}
+      <defs><linearGradient id="best-hour" x1="0" y1="0" x2="0" y2="1">
+        <stop class="hours-chart__glow" offset="0" /><stop class="hours-chart__glow hours-chart__glow--end" offset="1" />
+      </linearGradient></defs>
+      <rect class="hours-chart__best" x="{{ '%.1f' % (bi * col) }}" y="{{ t_top - 16 }}" width="{{ '%.1f' % col }}" height="{{ p_top + p_h - t_top + 16 }}" rx="4" fill="url(#best-hour)" />
+    {% endif %}
+    <polyline class="hours-chart__temp" points="{% for x in hourly %}{{ tx(loop.index0) }},{{ ty(x.temp1) }} {% endfor %}" />
+    {%- for i in marks %}
+      <circle class="hours-chart__dot{% if i == bi %} hours-chart__dot--best{% endif %}" cx="{{ tx(i) }}" cy="{{ ty(hourly[i].temp1) }}" r="3" />
+      <text class="hours-chart__value" x="{{ tx(i) }}" y="{{ '%.1f' % (ty(hourly[i].temp1) | float - 7) }}" text-anchor="{{ anchor(i) }}">{{ hourly[i].temp1 }}°</text>
     {%- endfor %}
-    <line class="chart__limit" x1="0" x2="{{ w }}" y1="{{ '%.1f' % (h - 35 / top * h) }}" y2="{{ '%.1f' % (h - 35 / top * h) }}" />
-    {%- for i in [0, n // 4, n // 2, 3 * n // 4, n - 1] if i < n %}
-      <text class="chart__axis" x="{{ '%.1f' % (i * (bw + gap) + bw / 2) }}" y="{{ h + 14 }}" text-anchor="middle">{{ "지금" if i == 0 else hourly[i].hour ~ "시" }}</text>
+    <line class="hours-chart__limit" x1="0" x2="{{ w }}" y1="{{ '%.1f' % (p_top + p_h - 35 / pm_top * p_h) }}" y2="{{ '%.1f' % (p_top + p_h - 35 / pm_top * p_h) }}" />
+    {%- for x in hourly %}
+      {%- set bh = [3, x.pm / pm_top * p_h] | max %}
+      <rect class="dust-bar dust-bar--{{ x.grade }}" x="{{ '%.1f' % (loop.index0 * col + 1.5) }}" y="{{ '%.1f' % (p_top + p_h - bh) }}" width="{{ '%.1f' % (col - 3) }}" height="{{ '%.1f' % bh }}" rx="2" />
+    {%- endfor %}
+    {%- for i in marks %}
+      <text class="hours-chart__value" x="{{ tx(i) }}" y="{{ '%.1f' % (p_top + p_h - [3, hourly[i].pm / pm_top * p_h] | max - 5) }}" text-anchor="{{ anchor(i) }}">{{ hourly[i].pm }}</text>
+    {%- endfor %}
+    {%- for i in range(0, n, 6) if i == 0 or bi < 0 or (i - bi) | abs > 2 %}
+      <text class="hours-chart__axis{% if i == bi %} hours-chart__axis--best{% endif %}" x="{{ tx(i) }}" y="{{ p_top + p_h + 15 }}" text-anchor="{{ anchor(i) }}">{{ "지금" if i == 0 else hourly[i].hour ~ "시" }}</text>
+    {%- endfor %}
+    {% if bi > 0 %}<text class="hours-chart__axis hours-chart__axis--best" x="{{ tx(bi) }}" y="{{ p_top + p_h + 15 }}" text-anchor="{{ anchor(bi) }}">{{ best.hour }}시</text>{% endif %}
+  </svg>
+{%- endmacro %}
+
+{# ---- today: the home's drawing, small; the windows to open in sun yellow, pixel chevrons along the air's way from the
+   window the wind comes in by to the one it leaves by (webapp/chevrons.py). Cropped to the home itself. ---- #}
+{% macro plan_mini(d, pick) -%}
+  {% set b = d.box %}
+  <svg class="plan__svg plan__svg--mini" viewBox="{{ b.x - 5 }} {{ b.y - 5 }} {{ b.w + 10 }} {{ b.h + 10 }}" aria-hidden="true">
+    {% if not d.walls %}<rect class="plan__box" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="1" />{% endif %}
+    {%- for r in d.rooms %}
+      <rect class="plan__room{% if r.kind == 'balcony' %} plan__room--balcony{% endif %}" x="{{ r.x }}" y="{{ r.y }}" width="{{ r.w }}" height="{{ r.h }}" />
+    {%- endfor %}
+    {%- for wl in d.walls or [] %}
+      <line class="plan__wall" x1="{{ wl.x1 }}" y1="{{ wl.y1 }}" x2="{{ wl.x2 }}" y2="{{ wl.y2 }}" stroke-width="1" stroke-linecap="square" />
+    {%- endfor %}
+    {%- for c in chevrons(d, pick) %}
+      <path class="plan__chev" d="{{ CHEVRON[c.sprite] }}" transform="translate({{ c.x }} {{ c.y }}) rotate({{ c.rot }})" style="animation-delay: {{ (c.i * 0.12 - 3) | round(2) }}s" />
+    {%- endfor %}
+    {%- for w in d.windows %}
+      <line class="plan__glass{% if w.id in pick %} plan__glass--pick{% endif %}" x1="{{ w.x1 }}" y1="{{ w.y1 }}" x2="{{ w.x2 }}" y2="{{ w.y2 }}" stroke-width="{{ 3.2 if w.id in pick else 1.4 }}" stroke-linecap="round" />
     {%- endfor %}
   </svg>
+{%- endmacro %}
+
+{# ---- a hand-drawn pixel icon (webapp/icons.py): white outline, fill coloured by `tone` (a dust grade, warm, cool) ---- #}
+{% macro icon_px(name, tone) -%}
+  {% set i = ICONS[name] %}
+  <svg class="icon-px icon-px--{{ tone }}" viewBox="0 0 {{ i.w }} {{ i.h }}" width="{{ i.w }}" height="{{ i.h }}" aria-hidden="true">
+    {% if i.line %}<path class="icon-px__line" d="{{ i.line }}" />{% endif %}<path class="icon-px__fill" d="{{ i.fill }}" />{% if i.soft %}<path class="icon-px__fill icon-px__fill--soft" d="{{ i.soft }}" />{% endif %}
+  </svg>
+{%- endmacro %}
+
+{# ---- "이번 겨울" rows: heating first, then air (no group names for now) ---- #}
+{% macro tip_groups(tips, base="") -%}
+  <ul class="list" role="list">
+    {%- for t in tips | selectattr("kind", "eq", "heat") %}{{ tip_row(t, base) }}{% endfor %}
+    {%- for t in tips | rejectattr("kind", "eq", "heat") %}{{ tip_row(t, base) }}{% endfor %}
+  </ul>
 {%- endmacro %}

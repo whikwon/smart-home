@@ -1,10 +1,12 @@
 {# "This winter, start here": the biggest heating lever plus the air changes where this home's habit is on the wrong side. #}
-{% from "macros.html" import tip_row, row %}
+{% from "macros.html" import tip_groups, row %}
 <section class="section" aria-labelledby="tips">
   <h2 id="tips" class="section__title">이번 겨울, 이것부터</h2>
-  <ul class="list" role="list">
-    {% for t in tips %}{{ tip_row(t) }}{% endfor %}
-    {% if not air %}{{ row("", "공기는 계산하고 있어요", "1분쯤 걸려요", muted=true) }}
-    {% elif not air.tips %}{{ row("", "공기는 지금 습관이 괜찮아요", muted=true) }}{% endif %}
-  </ul>
+  {{ tip_groups(tips) }}
+  {% if not air or not air.tips %}
+    <ul class="list" role="list">
+      {% if not air %}{{ row("", "공기는 계산하고 있어요", "1분쯤 걸려요", muted=true) }}
+      {% else %}{{ row("", "공기는 지금 습관이 괜찮아요", muted=true) }}{% endif %}
+    </ul>
+  {% endif %}
 </section>

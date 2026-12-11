@@ -25,7 +25,10 @@ AIR = "https://air-quality-api.open-meteo.com/v1/air-quality"
 TTL_S = 30 * 60
 STALE_S = 90 * 60
 T_IN = 22.0  # indoor air for the cold-spot limit (the "보통" comfort band)
-PM_BANDS = ((15, "좋음", "under"), (35, "보통", "under"), (75, "나쁨", "over"), (math.inf, "매우 나쁨", "over"))
+# PM2.5 grades on the today screen: the official four (15 / 35 / 75) with 나쁨 split at 50 and 최악 above 75,
+# as consumer air apps do, so the map's dust colours have five steps (webapp/mapflow.py)
+PM_BANDS = ((15, "좋음", "under"), (35, "보통", "under"), (50, "나쁨", "over"), (75, "매우나쁨", "over"),
+            (math.inf, "최악", "over"))
 AIRING_HOURS = range(9, 22)
 
 
@@ -37,7 +40,7 @@ def _get(url: str, params: dict) -> dict:
 
 def fetch(lat: float, lon: float) -> dict:
     common = {"latitude": round(lat, 3), "longitude": round(lon, 3), "timezone": "Asia/Seoul"}
-    wx = _get(FORECAST, common | {"current": "temperature_2m,relative_humidity_2m", "hourly": "temperature_2m,wind_speed_10m,wind_direction_10m",
+    wx = _get(FORECAST, common | {"current": "temperature_2m,relative_humidity_2m,weather_code,is_day", "hourly": "temperature_2m,wind_speed_10m,wind_direction_10m",
                                   "wind_speed_unit": "ms", "forecast_days": 2})
     aq = _get(AIR, common | {"current": "pm2_5,pm10", "hourly": "pm2_5", "forecast_days": 2})
     return dict(wx=wx, aq=aq, fetched=time.time())
@@ -87,6 +90,70 @@ def get(lat: float, lon: float, fetcher=fetch) -> dict | None:
     return e.value
 
 
+# ---------------------------------------------------------------- regions (the map sheet)
+# Places on the map sheet: name, lat, lon, where the label sits beside the dot (map units, text anchor)
+REGIONS = (
+    ("서울", 37.5665, 126.9780, (0, -7, "middle")),
+    ("인천", 37.4563, 126.7052, (-6, 2, "end")),
+    ("수원", 37.2636, 127.0286, (-6, 6, "end")),
+    ("춘천", 37.8813, 127.7298, (0, -7, "middle")),
+    ("강릉", 37.7519, 128.8761, (0, -7, "middle")),
+    ("청주", 36.6424, 127.4890, (6, 2, "start")),
+    ("대전", 36.3504, 127.3845, (-6, 4, "end")),
+    ("전주", 35.8242, 127.1480, (-6, 2, "end")),
+    ("광주", 35.1595, 126.8526, (-6, 4, "end")),
+    ("대구", 35.8714, 128.6014, (0, -7, "middle")),
+    ("울산", 35.5384, 129.3114, (-6, 2, "end")),
+    ("부산", 35.1796, 129.0756, (0, 10, "middle")),
+    ("제주", 33.4996, 126.5312, (0, -7, "middle")),
+)
+
+
+def fetch_regions() -> dict:
+    """Now, at every place on the map sheet: one forecast and one air-quality request for all of them."""
+    common = {"latitude": ",".join(f"{r[1]:.3f}" for r in REGIONS),
+              "longitude": ",".join(f"{r[2]:.3f}" for r in REGIONS), "timezone": "Asia/Seoul"}
+    wx = _get(FORECAST, common | {"current": "temperature_2m,weather_code,is_day"})
+    aq = _get(AIR, common | {"current": "pm2_5"})
+    return dict(wx=wx if isinstance(wx, list) else [wx], aq=aq if isinstance(aq, list) else [aq], fetched=time.time())
+
+
+_regions = _Entry()
+
+
+def regions(fetcher=fetch_regions, *, fetch: bool = True) -> tuple[bool, list[dict] | None]:
+    """(known, rows) for the map sheet, cached like get(); fetch=False never waits on the network."""
+    with _lock:
+        e = _regions
+        fresh = e.value and time.time() - e.value["fetched"] < TTL_S
+        recently_failed = e.error and time.time() - e.tried < 60
+    if not (fresh or recently_failed):
+        if not fetch:
+            return False, None
+        try:
+            value = fetcher()
+            with _lock:
+                e.value, e.error, e.tried = value, "", time.time()
+        except Exception as err:  # noqa: BLE001 - network or format problems must not break a page
+            log.warning("regions fetch failed: %s", err)
+            with _lock:
+                e.error, e.tried = f"{type(err).__name__}", time.time()
+    return True, (region_rows(e.value) if e.value else None)
+
+
+def region_rows(raw: dict) -> list[dict]:
+    rows = []
+    for (name, lat, lon, label), wx, aq in zip(REGIONS, raw["wx"], raw["aq"], strict=False):
+        cur, air = wx.get("current", {}), aq.get("current", {})
+        pm = air.get("pm2_5")
+        rows.append(dict(name=name, lat=lat, lon=lon, label=label,
+                         temp=None if cur.get("temperature_2m") is None else round(cur["temperature_2m"]),
+                         sky=sky_now(cur.get("weather_code"), cur.get("is_day")),
+                         pm=None if pm is None else round(pm), band=pm_band(pm)[0] if pm is not None else "–",
+                         grade=pm_grade(pm) if pm is not None else "ok"))
+    return rows
+
+
 # ---------------------------------------------------------------- advice (pure)
 def p_sat(t: float) -> float:
     """Saturation vapour pressure, Pa (Magnus, same constants as airlab.iaq_v0.p_sat)."""
@@ -97,6 +164,13 @@ def cold_spot_limit(t_out: float, tdr: float, surface_rh: float, t_in: float = T
     """Room RH (%) at which a cold spot with this TDR reaches surface_rh: T_s = T_in − TDR·(T_in − T_out)."""
     ts = t_in - tdr * (t_in - t_out)
     return surface_rh * p_sat(ts) / p_sat(t_in)
+
+
+PM_KEYS = ("good", "ok", "bad", "vbad", "worst")  # the same five grades, as class names (--dust-* colours)
+
+
+def pm_grade(v: float) -> str:
+    return next(k for (limit, _, _), k in zip(PM_BANDS, PM_KEYS) if v <= limit)
 
 
 def pm_band(v: float) -> tuple[str, str]:
@@ -110,6 +184,31 @@ def sky_phase(now: dt.datetime | None = None) -> str:
     """Which sky the pages are painted with: dawn 6–9, day 9–16, dusk 16–19, night otherwise (KST)."""
     h = (now or dt.datetime.now(KST)).hour
     return "dawn" if 6 <= h < 9 else "day" if 9 <= h < 16 else "dusk" if 16 <= h < 19 else "night"
+
+
+# WMO weather codes (Open-Meteo `weather_code`) -> (pixel scene on the map, words beside it)
+def sky_now(code: int | None, is_day: int | None) -> dict | None:
+    """The sky right now for the map's weather icon; None when the forecast has no code (older cache)."""
+    if code is None:
+        return None
+    day = is_day != 0
+    if code == 0:
+        kind, text = ("sun" if day else "moon"), "맑음"
+    elif code in (1, 2):
+        kind, text = ("partly" if day else "moon"), "구름 조금"
+    elif code == 3:
+        kind, text = "cloud", "흐림"
+    elif code in (45, 48):
+        kind, text = "fog", "안개"
+    elif code in (71, 73, 75, 77, 85, 86):
+        kind, text = "snow", "눈"
+    elif code >= 95:
+        kind, text = "storm", "뇌우"
+    elif 51 <= code <= 57:
+        kind, text = "rain", "이슬비"
+    else:
+        kind, text = "rain", "비"
+    return dict(kind=kind, text=text)
 
 
 def advice(raw: dict, tdr: tuple[float, float], now: dt.datetime | None = None) -> dict:
@@ -141,23 +240,26 @@ def advice(raw: dict, tdr: tuple[float, float], now: dt.datetime | None = None) 
     good = [h for h in hours if h["ok"]]
     best = max(good, key=lambda h: (h["temp"], -h["pm"])) if good else (min(hours, key=lambda h: h["pm"]) if hours else None)
 
-    # the next 24 hours for the hourly strip and chart (hours without both values are skipped)
+    # the next 24 hours for the sheet behind the window card (hours without both values are skipped)
     hourly = []
     for t in next24:
         k = t.strftime("%Y-%m-%dT%H:%M")
         if temps.get(k) is not None and pms.get(k) is not None:
-            hourly.append(dict(hour=t.hour, temp=round(temps[k]), pm=round(pms[k]), level="good" if pms[k] <= 15 else "ok" if pms[k] <= 35 else "bad",
-                               best=best is not None and t == best["time"]))
+            hourly.append(dict(hour=t.hour, temp=round(temps[k]), temp1=round(temps[k], 1), pm=round(pms[k]),
+                               grade=pm_grade(pms[k]), best=best is not None and t == best["time"]))
+    if hourly and hourly[0]["hour"] == start.hour:  # "지금" in the 24-hour sheet is the reading the card shows
+        hourly[0]["temp1"] = round(cur_t, 1)
     highs = [temps[k] for t in next24 if (k := t.strftime("%Y-%m-%dT%H:%M")) in temps and temps[k] is not None]
 
     band, verdict = pm_band(cur_pm) if cur_pm is not None else ("없음", "mixed")
     fetched = dt.datetime.fromtimestamp(raw["fetched"], KST)
     return dict(
-        temp=round(cur_t), rh=round(cur_rh), t_low=round(t_low), t_high=round(max(highs)) if highs else round(cur_t),
+        temp=round(cur_t), temp1=round(cur_t, 1), rh=round(cur_rh), t_low=round(t_low), t_high=round(max(highs)) if highs else round(cur_t),
         pm=None if cur_pm is None else round(cur_pm), hourly=hourly,
+        sky=sky_now(wx["current"].get("weather_code"), wx["current"].get("is_day")),
         pm_band=band, pm_verdict=verdict,
         mould=tuple(round(x) for x in mould), cond=tuple(round(x) for x in cond),
         best=None if best is None else dict(hour=best["time"].hour, day="오늘" if best["time"].date() == now.date()
-                                            else "내일", temp=round(best["temp"]), pm=round(best["pm"]),
+                                            else "내일", temp=round(best["temp"]), temp1=round(best["temp"], 1), pm=round(best["pm"]),
                                             ok=best["ok"], wind=best["wind"], wind_dir=best["wind_dir"]),
         fetched=f"{fetched:%H:%M}", stale=time.time() - raw["fetched"] > STALE_S)

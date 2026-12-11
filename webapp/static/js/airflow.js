@@ -1,8 +1,8 @@
 // Room-by-room airflow on the home's drawing (partials/plan.html, /runs/{id}/airflow, airlab/roomflow.py).
-// Dots stream along the path the air takes; each room's warm tint is the share of old air still in it, played
+// Pixel chevrons light up along the way the air takes; each room's warm tint is the share of old air still in it, played
 // from the moment the windows open. Tapping a window opens or closes it; tapping a room opens or closes its door.
-// The server solves each combination; this file only draws it. Reduced motion: no moving dots, the time still
-// scrubs.
+// The server solves each combination; this file only draws it. Reduced motion: the chevrons stay still, the
+// time still scrubs.
 
 const NS = "http://www.w3.org/2000/svg";
 const PLAY_MS = 9000;
@@ -15,27 +15,6 @@ const el = (name, attrs, parent) => {
   return node;
 };
 
-const along = (path, f) => {
-  // point at fraction f (0-1) of a polyline's length
-  const segs = path.slice(1).map((p, i) => Math.hypot(p[0] - path[i][0], p[1] - path[i][1]));
-  const total = segs.reduce((s, x) => s + x, 0);
-  let d = f * total;
-  for (let i = 0; i < segs.length; i += 1) {
-    if (d <= segs[i] || i === segs.length - 1) {
-      const t = segs[i] ? d / segs[i] : 0;
-      return [
-        path[i][0] + (path[i + 1][0] - path[i][0]) * t,
-        path[i][1] + (path[i + 1][1] - path[i][1]) * t,
-      ];
-    }
-    d -= segs[i];
-  }
-  return path[path.length - 1];
-};
-
-const lengthOf = (path) =>
-  path.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - path[i][0], p[1] - path[i][1]), 0);
-
 export const initAirflow = (root) => {
   const box = root.querySelector("[data-airflow]");
   if (!box) return;
@@ -46,7 +25,6 @@ export const initAirflow = (root) => {
   const summary = box.querySelector("[data-af-summary]");
   const state = { open: null, shut: [] };
   let data = null;
-  let dots = [];
   let overlays = [];
   let pct = [];
   let started = 0;
@@ -54,10 +32,13 @@ export const initAirflow = (root) => {
 
   const showTime = (i) => {
     range.value = String(i);
-    clock.textContent = `${Math.round(data.times[i])}분`;
+    clock.textContent = `연 지 ${Math.round(data.times[i])}분`;
     data.rooms.forEach((r, k) => {
-      overlays[k].setAttribute("fill-opacity", String((r.old[i] * 0.55).toFixed(3)));
-      pct[k].textContent = `${Math.round((1 - r.old[i]) * 100)}%`;
+      // how much of the room's air has changed, in five colour steps like the fine-dust grades, and the %
+      const changed = 1 - r.old[i];
+      const step = Math.min(4, Math.floor(changed * 5));
+      overlays[k].setAttribute("class", `airflow__old airflow__old--s${step}`);
+      pct[k].textContent = `${Math.round(changed * 10) * 10}%`;
     });
   };
 
@@ -65,14 +46,8 @@ export const initAirflow = (root) => {
     if (!svg.isConnected) return; // the card was swapped for a newer one
     if (playing) {
       const f = Math.min(1, (now - started) / PLAY_MS);
-      showTime(Math.round(f * (data.times.length - 1)));
-      if (f >= 1) playing = false;
-    }
-    for (const d of dots) {
-      d.phase = (d.phase + (still ? 0 : d.speed)) % 1;
-      const [x, y] = along(d.path, d.phase);
-      d.node.setAttribute("cx", x.toFixed(2));
-      d.node.setAttribute("cy", y.toFixed(2));
+      showTime(Math.round(f * stopAt()));
+      if (f >= 1) playing = false; // rests on the recommended minutes, the state the card promises
     }
     requestAnimationFrame(frame);
   };
@@ -92,7 +67,7 @@ export const initAirflow = (root) => {
       overlays.push(
         el(
           "rect",
-          { x: r.x, y: r.y, width: r.w, height: r.h, class: "airflow__old", "fill-opacity": 0.55 },
+          { x: r.x, y: r.y, width: r.w, height: r.h, class: "airflow__old airflow__old--s0" },
           g,
         ),
       );
@@ -142,7 +117,7 @@ export const initAirflow = (root) => {
           y1: w.y1,
           x2: w.x2,
           y2: w.y2,
-          class: `plan__wall plan__wall--${w.kind}`,
+          class: "plan__wall", // one wall colour here: core, neighbour and corridor don't matter for airing
           "stroke-width": w.kind === "out" ? 1 : 1.4,
           "stroke-linecap": "square",
         },
@@ -181,39 +156,81 @@ export const initAirflow = (root) => {
         g,
       );
     }
-    const layer = el("g", { class: "airflow__dots", "aria-hidden": "true" }, svg);
-    dots = [];
-    for (const link of data.links) {
-      const n = Math.max(1, Math.min(6, Math.round(link.q / 700)));
-      const len = lengthOf(link.path) || 1;
-      const speed = Math.min(0.03, Math.max(0.004, link.q / 9000 / len)); // share of the path per frame
-      for (let k = 0; k < n; k += 1) {
-        dots.push({
-          path: link.path,
-          phase: k / n,
-          speed,
-          node: el("circle", { r: 0.9, class: "airflow__dot" }, layer),
-        });
-      }
+    // pixel chevrons along each way the air takes, lighting up one after another (webapp/chevrons.py)
+    const layer = el("g", { class: "airflow__chevs", "aria-hidden": "true" }, svg);
+    for (const c of data.chevrons) {
+      const node = el(
+        "path",
+        {
+          d: data.sprites[c.sprite],
+          class: "plan__chev",
+          transform: `translate(${c.x} ${c.y}) rotate(${c.rot})`,
+        },
+        layer,
+      );
+      node.style.animationDelay = `${(c.i * 0.12 - 3).toFixed(2)}s`; // in turn along each way
+      node.style.animationDuration = `${c.dur}s`;
     }
+    // room names and shares stay readable above the chevrons
+    const labels = el("g", { class: "airflow__labels", "aria-hidden": "true" }, svg);
+    for (const t of svg.querySelectorAll(".airflow__room text")) labels.append(t);
     range.max = String(data.times.length - 1);
-    const wind = data.wind.guessed
-      ? `바람 방향 모름 · ${data.wind.speed}m/s로 그렸어요`
-      : `바람 ${data.wind.dir_ko} ${data.wind.speed}m/s`;
-    summary.textContent = `${data.summary} (${wind}${data.own ? "" : " · 기본 모양 기준"})`;
+    // the scale under the track: its end, and a mark at the minutes the card recommends
+    const end = data.times[data.times.length - 1];
+    box.querySelector("[data-af-end]").textContent = `${Math.round(end)}분`;
+    const mark = box.querySelector("[data-af-mark]");
+    const want = Number(box.dataset.openMin);
+    if (want > 0 && want <= end) {
+      mark.style.left = `${(want / end) * 100}%`;
+      mark.textContent = `${want}분`;
+      mark.hidden = false;
+      if (end - want <= 4) box.querySelector("[data-af-end]").textContent = ""; // no collision at the end
+    }
+    // the same rule as the yellow (old air at or above half), at the minutes the card recommends (webapp/plan.py)
+    const openMin = Number(box.dataset.openMin) || 0;
+    const list = (names) =>
+      names.length <= 3
+        ? names.join(" · ")
+        : `${names.slice(0, 3).join(" · ")} 등 ${names.length}곳`;
+    if (openMin) {
+      const slow = data.slow_at_open || [];
+      if (!slow.length) summary.textContent = `${openMin}분 열면 모든 방 공기가 절반 넘게 바뀌어요`;
+      else {
+        const topic =
+          list(slow) +
+          (/[가-힣]$/.test(slow[slow.length - 1]) &&
+          (slow[slow.length - 1].charCodeAt(0) - 0xac00) % 28
+            ? "은"
+            : "는");
+        let text = `${openMin}분 뒤에도 ${topic} 절반이 안 바뀌어요`;
+        if (data.slow_shut) text += " · 방문을 열어 두면 빨라져요";
+        if (data.clear_min) text += ` · ${data.clear_min}분쯤 열면 이 방들도 바뀌어요`;
+        summary.textContent = text;
+      }
+    } else summary.textContent = data.summary;
     showTime(0);
+  };
+
+  // the index of the minutes the card recommends (or the end without one)
+  const stopAt = () => {
+    const want = Number(box.dataset.openMin) || 0;
+    const last = data.times.length - 1;
+    if (!want) return last;
+    const i = data.times.findIndex((m) => m >= want);
+    return i < 0 ? last : i;
   };
 
   const play = () => {
     started = performance.now();
     playing = !still;
-    if (still) showTime(Math.min(data.times.length - 1, 10)); // 5 minutes
+    if (still) showTime(stopAt());
   };
 
   const load = async () => {
     const qs = new URLSearchParams();
     if (state.open) qs.set("open", state.open.join(","));
     if (state.shut.length) qs.set("shut", state.shut.join(","));
+    if (box.dataset.openMin) qs.set("at", box.dataset.openMin);
     let response;
     try {
       response = await fetch(`/runs/${box.dataset.run}/airflow?${qs}`);

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import tip_row %}
+{% from "macros.html" import tip_groups %}
 {% block title %}오늘 · 우리 집 겨울 가이드{% endblock %}
 {% block tab %}today{% endblock %}
 {% block main %}
@@ -8,15 +8,13 @@
     <h1 class="visually-hidden">오늘</h1>
 
     <div data-today data-complex="{{ run.answers.complex if run else '' }}" data-era="{{ run.answers.era if run else '' }}" data-run="{{ run.id if run else '' }}"{% if strip.loading %} data-loading{% endif %}>
-      {% with t=strip.t, place=strip.place, scope=strip.scope, loading=strip.loading, win=strip.win, run=run %}{% include "partials/today.html" %}{% endwith %}
+      {% with t=strip.t, place=strip.place, pin=strip.pin, flow=strip.flow, compare=strip.compare, regions=strip.regions, scope=strip.scope, loading=strip.loading, win=strip.win, run=run %}{% include "partials/today.html" %}{% endwith %}
     </div>
 
     {% if run and tips %}
-      <section class="section" aria-labelledby="today-tips">
+      <section class="section today__tips" aria-labelledby="today-tips">
         <h2 id="today-tips" class="section__title">이번 겨울, 이것부터</h2>
-        <ul class="list" role="list">
-          {% for t in tips %}{{ tip_row(t, "/runs/" ~ run.id) }}{% endfor %}
-        </ul>
+        {{ tip_groups(tips, "/runs/" ~ run.id) }}
       </section>
     {% elif run %}
       <a class="promo" href="/runs/{{ run.id }}">
@@ -29,5 +27,8 @@
         <a class="button button--primary promo__button" href="/start">우리 집으로 계산하기</a>
       </section>
     {% endif %}
+
+    {# when the forecast was fetched: small, at the very end (today.js updates it when the strip arrives) #}
+    <p class="footnote today__forecast" data-forecast>{{ strip.t.fetched ~ " 업데이트" ~ (" · 업데이트가 늦어지고 있어요" if strip.t.stale else "") if strip.t else "" }}</p>
   </div>
 {% endblock %}

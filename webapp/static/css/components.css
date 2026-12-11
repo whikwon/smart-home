@@ -965,9 +965,11 @@
     z-index: var(--z-sticky);
     display: flex;
     justify-content: flex-end;
-    padding: var(--space-3) var(--space-4);
-    background: var(--color-frost);
-    backdrop-filter: var(--blur-frost);
+    padding: var(--space-3) var(--space-4) var(--space-2);
+    background: linear-gradient(
+      var(--sheet) 70%,
+      transparent
+    ); /* the panel itself, fading over what scrolls under */
   }
 
   .sheet__bar::before {
@@ -1528,21 +1530,188 @@
     gap: var(--space-4);
   }
 
+  /* the hero: the peninsula on the left with the home as a dot, fading to black toward the words on the right */
   .today__hero {
+    position: relative;
+    display: grid;
+    grid-template-columns: 2fr 3fr;
+    min-height: var(--hero-map-height);
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  /* South Korea is wider than tall-and-thin the peninsula was: fit it to the left column, centred */
+  .today__map {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: var(--space-4);
+    z-index: var(--z-map);
+    width: var(--hero-map-width);
+    height: auto;
+    translate: 0 -50%;
+  }
+
+  .today__land {
+    fill: var(--on-sky-faint);
+  }
+
+  .today__pin {
+    fill: var(--sun);
+  }
+
+  .today__pulse {
+    fill: none;
+    stroke: var(--sun);
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: map-pulse var(--duration-pulse) ease-out infinite;
+  }
+
+  @keyframes map-pulse {
+    from {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    to {
+      opacity: 0;
+      transform: scale(4);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .today__pulse {
+      animation: none;
+      opacity: 0;
+    }
+  }
+
+  /* fine dust on the map: small specks around the home, bobbing in place; colour by today's grade */
+  .dust {
+    animation: dust-bob ease-in-out infinite alternate;
+  }
+
+  .dust--ok {
+    fill: var(--dust-ok);
+  }
+
+  .dust--bad {
+    fill: var(--dust-bad);
+  }
+
+  .dust--vbad {
+    fill: var(--dust-vbad);
+  }
+
+  .dust--worst {
+    fill: var(--dust-worst);
+  }
+
+  @keyframes dust-bob {
+    0% {
+      opacity: 0.85;
+      transform: translate(0, 0);
+    }
+
+    50% {
+      opacity: 1;
+    }
+
+    100% {
+      opacity: 0.9;
+      transform: translate(var(--bx), var(--by));
+    }
+  }
+
+  /* weather on the map: pixel clouds sway a step at a time; rain lines and snow dots fall */
+  .weather__cloud {
+    shape-rendering: crispedges;
+    animation: cloud-sway var(--duration-cloud) steps(12) infinite alternate;
+  }
+
+  .weather__puff {
+    fill: var(--cloud);
+  }
+
+  .weather__puff--soft {
+    fill: var(--cloud-shade);
+  }
+
+  @keyframes cloud-sway {
+    0% {
+      transform: translateX(var(--cloud-sway-from));
+    }
+
+    100% {
+      transform: translateX(var(--cloud-sway-to));
+    }
+  }
+
+  .weather__drop,
+  .weather__flake {
+    opacity: 0;
+    animation: weather-fall linear infinite;
+  }
+
+  .weather__drop {
+    stroke: var(--on-sky);
+    stroke-width: var(--rain-stroke);
+    stroke-linecap: round;
+  }
+
+  .weather__flake {
+    fill: var(--on-sky);
+  }
+
+  @keyframes weather-fall {
+    0% {
+      opacity: 0;
+      transform: translateY(0);
+    }
+
+    15% {
+      opacity: 0.85;
+    }
+
+    85% {
+      opacity: 0.85;
+    }
+
+    100% {
+      opacity: 0;
+      transform: translateY(var(--fall-distance));
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dust,
+    .weather__cloud {
+      animation: none;
+    }
+
+    .weather__drop,
+    .weather__flake {
+      opacity: 0.6;
+      animation: none;
+    }
+  }
+
+  .today__info {
     display: flex;
+    grid-column: 2;
     flex-direction: column;
-    align-items: center;
-    padding-block: var(--space-4) var(--space-6);
-    text-align: center;
+    justify-content: center;
+    padding: var(--space-5) var(--space-5) var(--space-5) var(--space-2);
+    z-index: var(--z-map);
   }
 
   .today__place {
-    font-size: var(--font-size-xl);
+    font-size: var(--font-size-md);
     font-weight: var(--font-weight-bold);
   }
 
   .today__temp {
-    margin-block: var(--space-2);
+    margin-block: var(--space-1);
     font-family: var(--font-family-display);
     font-size: var(--font-size-hero);
     font-weight: var(--font-weight-light);
@@ -1586,12 +1755,6 @@
     font-size: var(--font-size-xl);
   }
 
-  .glass-pair {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-4);
-  }
-
   .glass__value {
     white-space: nowrap;
     font-family: var(--font-family-display);
@@ -1614,11 +1777,9 @@
     gap: var(--space-4);
   }
 
-  /* half-width cards: the scene sits above the number so the number never wraps */
-  .glass__head--stack {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-3);
+  /* the window card: the headline sits level with the home's drawing */
+  .glass__head--center {
+    align-items: center;
   }
 
   /* ---- pixel motion: looping white dot scenes (static/js/pixel.js); one dot = 3px at every size ---- */
@@ -1630,8 +1791,8 @@
   }
 
   .pixel--row {
-    width: 5.25rem;
-    height: 3.75rem;
+    width: 4.2rem; /* 80% of the scene's 28 × 20 dots at 3px */
+    height: 3rem;
   }
 
   .pixel--card {
@@ -1665,101 +1826,418 @@
   }
 
   .row--pixel {
-    gap: var(--space-3);
+    gap: var(--space-5);
     padding-left: var(--space-3);
   }
 
-  /* hourly strip: hour, a dot coloured by the air, temperature; the best hour sits in a lighter pill */
-  .hours {
-    display: grid;
-    grid-auto-columns: minmax(3rem, 1fr);
-    grid-auto-flow: column;
-    margin: var(--space-4) calc(var(--space-3) * -1) 0;
-    padding: 0;
-    overflow-x: auto;
-    list-style: none;
-    scrollbar-width: none;
+  /* "이번 겨울" rows: the action, then one line per result; ▲ what you gain in green, ▼ what it costs in amber */
+
+  /* hanging indent: a wrapped line starts under the words, not under the arrow */
+  .tip__effect {
+    position: relative;
+    margin-top: var(--space-1);
+    padding-left: var(--space-5);
+    font-size: var(--font-size-sm);
   }
 
-  .hours__item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+  .tip__effect b {
+    font-weight: var(--font-weight-bold);
+  }
+
+  .tip__arrow {
+    position: absolute;
+    left: 0;
+    font-size: var(--font-size-xs);
+  }
+
+  .tip__effect--gain .tip__arrow,
+  .tip__effect--gain b {
+    color: var(--effect-good);
+  }
+
+  .tip__effect--cost .tip__arrow,
+  .tip__effect--cost b {
+    color: var(--effect-cost);
+  }
+
+  /* a note under a result, lined up with its words (past the arrow) */
+  .tip__note {
+    padding-left: var(--space-5);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+  }
+
+  /* the window card: now beside the recommended hour; the recommended card is lit, now is dimmed */
+  .compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     gap: var(--space-3);
-    padding: var(--space-3) 0;
-    border-radius: var(--radius-pill);
+    margin-top: var(--space-4);
+  }
+
+  .compare--single {
+    grid-template-columns: 1fr;
+  }
+
+  .compare__card {
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    border-radius: var(--radius-md);
+    background: var(--glass);
+    opacity: var(--opacity-dim);
+  }
+
+  .compare__card--best {
+    background: var(--glass-hover);
+    box-shadow: var(--shadow-best);
+    opacity: 1;
+  }
+
+  .compare__title {
+    margin-bottom: var(--space-2);
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-bold);
+  }
+
+  .compare__row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    font-size: var(--font-size-sm);
+  }
+
+  .compare__value {
+    font-family: var(--font-family-display);
+    font-size: var(--font-size-xl);
+    font-weight: var(--font-weight-light);
     font-variant-numeric: tabular-nums;
   }
 
-  .hours__item--best {
-    background: var(--glass-hover);
-    box-shadow: var(--shadow-glass-inset);
+  /* the comparison opens the 24-hour sheet */
+  .compare:any-link {
+    color: inherit;
+    text-decoration: none;
   }
 
-  .hours__dot {
-    width: var(--space-3);
-    height: var(--space-3);
-    border-radius: var(--radius-pill);
+  /* the window headline opens the 24-hour sheet; it still reads as a headline */
+  .today__headline-link {
+    color: inherit;
+    text-decoration: none;
   }
 
-  .level--good {
-    background: var(--level-good);
-    fill: var(--level-good);
+  /* the update time and the footer link sit together, small, at the bottom right */
+  .today__forecast {
+    text-align: right;
   }
 
-  .level--ok {
-    background: var(--level-ok);
-    fill: var(--level-ok);
+  :root:has(.today__forecast) .page {
+    padding-bottom: 0;
   }
 
-  .level--bad {
-    background: var(--level-bad);
-    fill: var(--level-bad);
+  :root:has(.today__forecast) .site-footer {
+    margin-top: 0;
+    padding-top: var(--space-1);
+    text-align: right;
   }
 
-  .level--best {
-    background: var(--sun);
-    fill: var(--sun);
+  /* line the link's right edge up with the update time above it */
+  :root:has(.today__forecast) .site-footer p {
+    padding-inline: var(--space-5);
   }
 
-  /* hourly bar chart (inline SVG from the pm_chart macro) */
-  .chart {
+  /* this winter's list starts a new part of the page: more room above it than between the cards */
+  .today__tips {
+    margin-top: var(--space-5);
+  }
+
+  /* humidity: the steam scene beside how high to go tonight */
+  .humid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: var(--space-4);
+  }
+
+  .humid__label {
+    margin-bottom: var(--space-1);
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .humid__value {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+  }
+
+  /* the 24-hour sheet: temperature line over fine-dust bars, the window hour as a sun column */
+  .hours-sheet {
+    padding: 0 var(--space-5) var(--space-6);
+  }
+
+  .hours-sheet__title {
+    margin-bottom: var(--space-5);
+    font-size: var(--font-size-xl);
+  }
+
+  .hours-chart {
     display: block;
     width: 100%;
     overflow: visible;
   }
 
-  .chart__limit {
-    stroke: var(--on-sky-faint);
-    stroke-dasharray: 3 4;
+  .hours-chart__glow {
+    stop-color: var(--on-sky);
+    stop-opacity: var(--glow-top);
   }
 
-  .chart__axis {
+  .hours-chart__glow--end {
+    stop-opacity: 0;
+  }
+
+  .hours-chart__temp {
+    fill: none;
+    stroke: var(--on-sky);
+    stroke-width: var(--chart-line);
+    stroke-linejoin: round;
+  }
+
+  .hours-chart__dot {
+    fill: var(--on-sky);
+  }
+
+  .hours-chart__dot--best {
+    stroke: var(--sheet);
+    stroke-width: var(--chart-line);
+  }
+
+  .hours-chart__value {
+    fill: var(--on-sky);
+    font-size: var(--font-size-xs);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hours-chart__band,
+  .hours-chart__axis {
     fill: var(--color-text-muted);
     font-size: var(--font-size-xs);
   }
 
-  .chart-legend {
+  .hours-chart__axis--best {
+    fill: var(--on-sky);
+    font-weight: var(--font-weight-bold);
+  }
+
+  .hours-chart__limit {
+    stroke: var(--on-sky-faint);
+    stroke-dasharray: 3 4;
+  }
+
+  .dust-bar--good {
+    background: var(--dust-good);
+    fill: var(--dust-good);
+  }
+
+  .dust-bar--ok {
+    background: var(--dust-ok);
+    fill: var(--dust-ok);
+  }
+
+  .dust-bar--bad {
+    background: var(--dust-bad);
+    fill: var(--dust-bad);
+  }
+
+  .dust-bar--vbad {
+    background: var(--dust-vbad);
+    fill: var(--dust-vbad);
+  }
+
+  .dust-bar--worst {
+    background: var(--dust-worst);
+    box-shadow: var(--shadow-glass-inset);
+    fill: var(--dust-worst);
+    stroke: var(--on-sky-faint);
+  }
+
+  .hours-sheet__legend {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2) var(--space-4);
-    margin-top: var(--space-3);
+    margin-top: var(--space-4);
     color: var(--color-text-muted);
     font-size: var(--font-size-xs);
   }
 
-  .chart-legend span {
+  .hours-sheet__legend span {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
   }
 
-  .chart-legend i {
+  .hours-sheet__legend i {
     width: var(--space-3);
     height: var(--space-3);
     border-radius: var(--radius-sm);
+  }
+
+  .hours-sheet__note {
+    margin-top: var(--space-3);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+  }
+
+  /* the hero opens the map sheet; it stays a picture, not a link-looking thing */
+  .today__hero:any-link {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* the map sheet (partials/regions.html): South Korea large, a dot per region in its fine-dust grade */
+  .regions {
+    padding: 0 var(--space-5) var(--space-6);
+  }
+
+  .regions__title {
+    margin-bottom: var(--space-3);
+    font-size: var(--font-size-xl);
+  }
+
+  .regions__map {
+    display: block;
+    width: 100%;
+    height: var(--regions-map-height);
+    overflow: visible;
+  }
+
+  .regions__dot--good {
+    fill: var(--dust-good);
+    background: var(--dust-good);
+  }
+
+  .regions__dot--ok {
+    fill: var(--dust-ok);
+    background: var(--dust-ok);
+  }
+
+  .regions__dot--bad {
+    fill: var(--dust-bad);
+    background: var(--dust-bad);
+  }
+
+  .regions__dot--vbad {
+    fill: var(--dust-vbad);
+    background: var(--dust-vbad);
+  }
+
+  .regions__dot--worst {
+    fill: var(--dust-worst);
+    background: var(--dust-worst);
+  }
+
+  .regions__dot {
+    stroke: var(--on-sky);
+    stroke-width: var(--regions-dot-ring);
+  }
+
+  .regions__label {
+    fill: var(--on-sky);
+    font-size: var(--regions-label);
+    font-weight: var(--font-weight-bold);
+  }
+
+  .regions__temp {
+    fill: var(--on-sky-muted);
+    font-weight: var(--font-weight-medium);
+  }
+
+  /* two columns: name and temperature on one line, the air grade and the sky under it */
+  .regions__list {
+    display: grid;
+    margin: var(--space-4) 0 0;
+    padding: 0;
+    list-style: none;
+    grid-template-columns: 1fr 1fr;
+    column-gap: var(--space-5);
+  }
+
+  .regions__row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    padding: var(--space-3) 0;
+    border-top: var(--border-width) solid var(--color-border);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .regions__name {
+    font-weight: var(--font-weight-bold);
+  }
+
+  .regions__value {
+    text-align: right;
+  }
+
+  .regions__sky {
+    display: inline-flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+  }
+
+  .regions__chip {
+    width: var(--space-3);
+    height: var(--space-3);
+    border-radius: var(--radius-pill);
+  }
+
+  .regions__note {
+    margin-top: var(--space-3);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+  }
+
+  /* hand-drawn pixel icons (webapp/icons.py): one cell = one CSS pixel */
+  .icon-px {
+    flex: none;
+    shape-rendering: crispedges;
+  }
+
+  .icon-px__line {
+    fill: var(--on-sky);
+  }
+
+  .icon-px__fill--soft {
+    opacity: var(--opacity-dim);
+  }
+
+  .icon-px--good .icon-px__fill {
+    fill: var(--dust-good);
+  }
+
+  .icon-px--ok .icon-px__fill {
+    fill: var(--dust-ok);
+  }
+
+  .icon-px--bad .icon-px__fill {
+    fill: var(--dust-bad);
+  }
+
+  .icon-px--vbad .icon-px__fill {
+    fill: var(--dust-vbad);
+  }
+
+  .icon-px--worst .icon-px__fill {
+    fill: var(--dust-worst);
+  }
+
+  .icon-px--warm .icon-px__fill {
+    fill: var(--temp-warm);
+  }
+
+  .icon-px--cool .icon-px__fill {
+    fill: var(--temp-cool);
   }
 
   /* ---- the home's drawing and today's windows (partials/plan.html); SVG sizes live in the markup ---- */
@@ -1805,6 +2283,14 @@
 
   .plan__wall--corr {
     stroke: var(--color-air);
+  }
+
+  /* room names over the chevrons: a halo in the sky colour keeps them legible */
+  .airflow__labels text {
+    paint-order: stroke;
+    stroke: var(--sheet);
+    stroke-width: var(--label-halo);
+    stroke-linejoin: round;
   }
 
   .plan__name,
@@ -1862,19 +2348,149 @@
     gap: var(--space-3);
   }
 
-  .airflow__time {
+  /* the drawing's key: small swatches with words */
+  .airflow__key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-4);
+    margin-top: var(--space-2);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+  }
+
+  .airflow__key span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .airflow__swatch {
+    display: inline-block;
+    width: var(--space-4);
+    height: var(--space-4);
+    border-radius: var(--radius-sm);
+  }
+
+  /* the scale: five steps side by side, 0% to 100% changed */
+  .airflow__steps {
+    display: inline-flex;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+  }
+
+  .airflow__steps i {
+    width: var(--space-4);
+    height: var(--space-3);
+  }
+
+  .airflow__steps i:nth-child(1) {
+    background: var(--mix-0);
+  }
+
+  .airflow__steps i:nth-child(2) {
+    background: var(--mix-1);
+  }
+
+  .airflow__steps i:nth-child(3) {
+    background: var(--mix-2);
+  }
+
+  .airflow__steps i:nth-child(4) {
+    background: var(--mix-3);
+  }
+
+  .airflow__steps i:nth-child(5) {
+    background: var(--mix-4);
+  }
+
+  .airflow__swatch--window {
+    height: var(--border-width-strong);
+    background: var(--on-sky);
+  }
+
+  .airflow__chev {
+    color: var(--level-good);
+    font-weight: var(--font-weight-bold);
+  }
+
+  /* the slider with its scale: 0분 … end under the track, a tick at the recommended minutes */
+  .airflow__track {
+    position: relative;
     flex: 1;
+    padding-bottom: var(--space-5);
+  }
+
+  .airflow__time {
+    width: 100%;
+  }
+
+  .airflow__scale {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    justify-content: space-between;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+  }
+
+  .airflow__mark {
+    position: absolute;
+    bottom: 0;
+    white-space: nowrap; /* near the track's end it must not wrap into a column */
+    color: var(--on-sky);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-bold);
+    transform: translateX(-50%);
+  }
+
+  .airflow__mark::before {
+    content: "";
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    width: var(--border-width);
+    height: var(--space-3);
+    background: var(--on-sky);
+  }
+
+  .airflow__mark[hidden] {
+    display: none;
   }
 
   .airflow__clock {
-    min-width: 2.5rem;
+    min-width: 3.5rem;
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
 
+  /* old air in three solid-ish steps, so each room reads at a glance on any sky */
+
+  /* share of the air changed, five steps from warm (still old) to blue (fresh) */
   .airflow__old {
-    fill: var(--sun);
     pointer-events: none;
+    fill-opacity: var(--mix-strength);
+  }
+
+  .airflow__old--s0 {
+    fill: var(--mix-0);
+  }
+
+  .airflow__old--s1 {
+    fill: var(--mix-1);
+  }
+
+  .airflow__old--s2 {
+    fill: var(--mix-2);
+  }
+
+  .airflow__old--s3 {
+    fill: var(--mix-3);
+  }
+
+  .airflow__old--s4 {
+    fill: var(--mix-4);
   }
 
   .airflow__room--door {
@@ -1882,12 +2498,9 @@
   }
 
   .airflow__pct {
-    fill: var(--on-sky-muted);
-    pointer-events: none;
-  }
-
-  .airflow__dot {
     fill: var(--on-sky);
+    font-weight: var(--font-weight-bold);
+    pointer-events: none;
   }
 
   .airflow__win {
@@ -1901,7 +2514,8 @@
   }
 
   .airflow__win--open .airflow__glass {
-    stroke: var(--sun);
+    stroke: var(--on-sky);
+    stroke-width: var(--window-open-stroke);
     stroke-dasharray: none;
   }
 
@@ -1909,27 +2523,118 @@
     stroke: var(--glass-line);
   }
 
-  .plan__rows {
-    margin-top: var(--space-2);
+  /* other ways, quiet: a tiny label, then one line each */
+  .plan__label {
+    margin-top: var(--space-5);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-bold);
   }
 
+  .plan__rows {
+    margin: var(--space-1) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* other ways: a row each, the windows as the title, how as the sub, the minutes large on the right */
   .plan__row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-4);
     padding: var(--space-3) 0;
+    border-top: var(--border-width) solid var(--color-border);
   }
 
   .plan__minutes {
     white-space: nowrap;
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-bold);
     font-variant-numeric: tabular-nums;
+  }
+
+  /* what the picture rests on (the wind, a stand-in shape): small and muted, never buried */
+  .plan__basis {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+  }
+
+  .plan__result {
+    margin-top: var(--space-3);
+    font-size: var(--font-size-sm);
+  }
+
+  /* fixing the home's windows opens a sheet; on the card it is one quiet row */
+  .plan__edit {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: var(--space-5);
+    padding-top: var(--space-4);
+    border-top: var(--border-width) solid var(--color-border);
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .plan__chevron {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xl);
+  }
+
+  .plan__form {
+    padding: 0 var(--space-5) var(--space-6);
+  }
+
+  /* the one button that saves stays in reach at the sheet's bottom, with what it does above it */
+  .plan__save {
+    position: sticky;
+    bottom: 0;
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3) 0 var(--space-4);
+    background: linear-gradient(transparent, var(--sheet) 30%);
+    text-align: center;
+  }
+
+  /* in the sheet a choice reads as chosen at a glance: brighter, a white edge and a check */
+  .plan__form .choice:has(.choice__input:checked) {
+    border-color: var(--on-sky);
+    background: var(--glass-strong);
+  }
+
+  .plan__form .choice:has(.choice__input:checked)::after {
+    content: "✓";
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-3);
+    font-size: var(--font-size-sm);
     font-weight: var(--font-weight-bold);
   }
 
-  .plan__row--best .plan__minutes {
-    color: var(--sun);
-    font-size: var(--font-size-lg);
+  .plan__sheet-title {
+    font-size: var(--font-size-xl);
+  }
+
+  /* replay: a round play button */
+  .airflow__play {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--space-7);
+    height: var(--space-7);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--glass-hover);
+    color: var(--on-sky);
+    cursor: pointer;
+  }
+
+  .airflow__play svg {
+    width: var(--space-5);
+    height: var(--space-5);
+    fill: currentcolor;
   }
 
   .field__options--compact {
@@ -1952,12 +2657,47 @@
     font-weight: var(--font-weight-bold);
   }
 
-  .today__windows a {
-    color: inherit;
+  /* today's window card: the home's drawing in place of the window scene, a way into the full airflow view */
+  .today__plan {
+    display: block;
+    flex: none;
+    width: 8.5rem;
+    border-radius: var(--radius-sm);
   }
 
-  .today__minutes {
-    white-space: nowrap;
+  .plan__svg--mini {
+    margin-top: 0;
+  }
+
+  .plan__glass--pick {
+    stroke: var(--sun);
+    stroke-dasharray: none;
+  }
+
+  /* pixel chevrons along the air's way, lighting up one after another from the window in */
+  .plan__chev {
+    fill: var(--level-good);
+    opacity: var(--chev-rest);
+    shape-rendering: crispedges;
+    animation: chev-glow var(--duration-chev) ease-in-out infinite;
+  }
+
+  /* over the coloured rooms the chevrons are white, so they read on every step */
+  .airflow__chevs .plan__chev {
+    fill: var(--on-sky);
+  }
+
+  @keyframes chev-glow {
+    40% {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .plan__chev {
+      opacity: var(--opacity-dim);
+      animation: none;
+    }
   }
 
   /* ---- plan editor (plan_edit.html, plan_edit.js); SVG units are millimetres, sizes come from the script ---- */

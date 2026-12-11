@@ -53,6 +53,22 @@ def test_advice_picks_a_front_back_pair_and_says_where_the_wind_enters():
     assert best["best"] and int(best["value"].split("–")[0]) < int(single["value"].split("–")[0])
     arrows = {w["id"]: w["arrow"]["dir"] for w in v["drawing"]["windows"] if w["arrow"]}
     assert arrows == {"kitchen": "in", "living": "out"}
+    assert v["through"] == "주방 창으로 들어와 거실 창으로 나가요"  # the wind line tells the indoor way
+    assert v["open_min"] == int(v["minutes"].removesuffix("분").split("–")[-1])  # today's "딱 N분만": the top of the range
+    from webapp.main import templates  # today's card: the drawing in place of the window scene, dots kitchen → living
+    from webapp import chevrons
+    marks = chevrons.view(v["drawing"], v["pick"])
+    assert marks and all(m["rot"] in (0, 90, 180, 270) for m in marks)  # quarter turns keep the pixels square
+    # a side window to a bottom one: across, a 45° cut at the turn, then down
+    way = chevrons.octilinear([(80, 25), (35, 25), (35, 50)])
+    assert way == [(80, 25), (39.0, 25.0), (35.0, 29.0), (35, 50)]
+    turn = chevrons.place(way)
+    assert {m["sprite"] for m in turn} == {"straight", "corner"} and {m["rot"] for m in turn} == {180, 90}
+    spacing = [((p["x"] - q["x"]) ** 2 + (p["y"] - q["y"]) ** 2) ** .5 for p, q in zip(turn, turn[1:])]
+    assert max(spacing) < chevrons.GAP + 0.01  # close together, the turn included
+    html = templates.env.from_string('{% from "macros.html" import plan_mini %}{{ plan_mini(d, p) }}').render(
+        d=v["drawing"], p=v["pick"])
+    assert html.count("plan__glass--pick") == 2 and "plan__chev" in html
     calm = plan.advice(a, WINTER | {"wind": 0.8, "wind_dir": 0.0})
     assert calm["in_side"] is None and "온도 차" in calm["note"]
     along = plan.advice(a, WINTER | {"wind": 4.0, "wind_dir": 90.0})
@@ -101,7 +117,13 @@ def test_plan_page_saves_windows_without_recomputing(tmp_path, monkeypatch):
     r = client.post("/runs", data=HOME, follow_redirects=False)
     run_id = r.headers["location"].rsplit("/", 1)[1]
     page = client.get(f"/runs/{run_id}", params={"tab": "trade"}).text
-    assert "data-plan" in page and "data-loading" not in page and "같이 여세요" in page
+    assert "data-plan" in page and "data-loading" not in page and "분 여세요" in page
+    # the card reads first; fixing the home's windows is a sheet with its own form ("다시 계산")
+    assert 'href="#plan-edit"' in page and 'id="plan-edit"' in page and "다시 계산" in page
+    assert "기본 모양으로 계산 중" in page and "분 여세요" in page and "저장하고 다시 보기" not in page
+    assert "가장 따뜻하고 미세먼지가 낮은 때" in page or "미세먼지가 가장 낮은 때" in page  # why that hour
+    sheet = page.split('id="plan-edit"')[1].split("</form>")[0]
+    assert "베이" not in sheet and "남향으로 계산" in sheet and "다시 계산하면 고른 내용이 저장돼요" in sheet
     r = client.post(f"/runs/{run_id}/plan", data={"win": ["living", "kitchen"], "facing": "E", "bays": "3",
                                                    "master": ""}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].endswith("?tab=trade#plan")
@@ -116,7 +138,7 @@ def test_plan_page_saves_windows_without_recomputing(tmp_path, monkeypatch):
     # no forecast cached yet: the drawing still renders (any wind direction) and JS swaps in the forecast version
     monkeypatch.setattr(main.today, "peek", lambda *_: (False, None))
     waiting = client.get(f"/runs/{new_id}", params={"tab": "trade"}).text
-    assert "data-loading" in waiting and "방향 모름" in waiting
+    assert "data-loading" in waiting
     monkeypatch.setattr(main.today, "peek", lambda *_: (True, _raw()))
     # today names the windows and links to the drawing
     client.get(f"/runs/{new_id}")

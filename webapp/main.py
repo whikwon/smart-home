@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markdown_it import MarkdownIt
 
-from . import assets, cards, complexes, floorplan, learn, plan, scope, today
+from . import assets, cards, chevrons, complexes, floorplan, icons, korea, learn, mapflow, plan, scope, today
 from . import registry as reg
 from .engine import Engine, InputError, form_values, parse, unanswered_priority
 from .questions import (
@@ -62,7 +62,18 @@ templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.globals.update(asset=assets.url, import_map=assets.import_map, sky=today.sky_phase,
                              EVIDENCE=cards.EVIDENCE, VERDICT=cards.VERDICT, GRADE_TEXT=GRADE_TEXT,
                              SOURCE=complexes.SOURCE, BASIS="2024–25년 겨울 서울 강서 날씨(Open-Meteo 기록)",
-                             heating_of=scope.heating_from_kapt)
+                             heating_of=scope.heating_from_kapt, korea=korea,
+                             ICONS=icons.ICONS, chevrons=chevrons.view, CHEVRON=chevrons.SPRITES)
+def _euro(text: str) -> str:
+    """text + 으로/로 (Korean particle by the last syllable before any closing bracket; ㄹ takes 로)."""
+    last = text.rstrip(")」]").strip()[-1:] or "x"
+    if "가" <= last <= "힣":
+        jong = (ord(last) - 0xAC00) % 28
+        return text + ("로" if jong in (0, 8) else "으로")
+    return text + "로"
+
+
+templates.env.filters["euro"] = _euro
 engine = Engine()
 def _point(code: str):
     c = complexes.get(code)
@@ -325,9 +336,11 @@ def my_home(request: Request):
 def today_page(request: Request):
     """"오늘" tab: today's outside for the last result's complex and era (default location otherwise)."""
     run = _last_run(request)
-    tips = _tips(_heat_ctx(run) | _air_ctx(run)) if run else []
-    strip = (_strip(run.answers.get("complex", ""), run.answers.get("era", ""), fetch=False, answers=run.answers)
-             if run else _strip(fetch=False))
+    # the home's list keeps only clear calls; a trade-off that isn't clear stays on the result page
+    tips = [t for t in _tips(_heat_ctx(run) | _air_ctx(run)) if t.get("home", True)] if run else []
+    preview = _preview(request)
+    strip = (_strip(run.answers.get("complex", ""), run.answers.get("era", ""), fetch=False, answers=run.answers,
+                    preview=preview) if run else _strip(fetch=False, preview=preview))
     return _page(request, "today.html", run=run, tips=tips, strip=strip)
 
 
@@ -409,14 +422,15 @@ async def save_floorplan(request: Request, run_id: str):
 
 
 @app.get("/runs/{run_id}/airflow")
-def airflow(run_id: str, open: str | None = None, shut: str = ""):  # noqa: A002 - the query parameter's name
+def airflow(run_id: str, open: str | None = None, shut: str = "", at: float | None = None):  # noqa: A002 - the query parameter's name
     """Room-by-room airflow for the windows in `open` and the rooms in `shut` (door closed), as JSON for airflow.js.
-    Without `open`, the recommended windows. Uses the cached forecast only (never waits on the network)."""
+    Without `open`, the recommended windows; `at`: the minutes the card recommends, for the rooms still old then.
+    Uses the cached forecast only (never waits on the network)."""
     run = _run_or_404(run_id)
     _, t = _forecast(run.answers.get("complex", ""), fetch=False)
     best = t["best"] if t and t.get("best") else None
     ids = None if open is None else [x for x in open.split(",") if x]
-    return JSONResponse(plan.airflow_view(run.answers, best, ids, {x for x in shut.split(",") if x}))
+    return JSONResponse(plan.airflow_view(run.answers, best, ids, {x for x in shut.split(",") if x}, at=at))
 
 
 @app.post("/runs/{run_id}/plan")
@@ -455,7 +469,40 @@ def run_status(run_id: str):
     return JSONResponse(st)
 
 
-def _strip(complex: str = "", era: str = "", *, fetch: bool = True, answers: dict | None = None) -> dict:
+PREVIEW_SKY = {"clear": 0, "cloud": 3, "rain": 61, "snow": 73}
+
+
+def _preview(request: Request) -> dict:
+    """?pm=60&wx=snow: show the today map in another air grade or weather (design review, like ?sky=)."""
+    q, out = request.query_params, {}
+    if q.get("pm", "").isdigit():
+        out["pm"] = int(q["pm"])
+    if q.get("wx") in PREVIEW_SKY:
+        out["sky"] = today.sky_now(PREVIEW_SKY[q["wx"]], 1)
+    return out
+
+
+def _compare(t: dict | None) -> dict | None:
+    """Why that hour: fine dust and temperature now beside the recommended hour (the window card)."""
+    if not t or not t.get("best"):
+        return None
+    b = t["best"]
+
+    def side(title: str, pm, temp: float, other: float) -> dict:
+        word = "따뜻" if temp > other else "쌀쌀" if temp < other else ""
+        return dict(title=title, pm="–" if pm is None else pm, grade=mapflow.grade(pm)[0],
+                    pm_word="" if pm is None else today.pm_band(pm)[0], temp=f"{temp:.1f}", temp_word=word,
+                    tone="warm" if temp >= other else "cool")
+
+    now_is_best = bool(t["hourly"]) and t["hourly"][0]["best"]
+    # one decimal: the hour is picked on unrounded temperatures, so 5.4° beside 5.8° shows why
+    now_t, best_t = t.get("temp1", t["temp"]), b.get("temp1", b["temp"])
+    return dict(single=now_is_best, now=side("지금 열면", t.get("pm"), now_t, best_t),
+                best=side("지금" if now_is_best else f"{b['day']} {b['hour']}시", b["pm"], best_t, now_t))
+
+
+def _strip(complex: str = "", era: str = "", *, fetch: bool = True, answers: dict | None = None,
+           preview: dict | None = None) -> dict:
     """Context for partials/today.html. A picked complex sets the location; the era sets the cold-corner range.
     fetch=False (whole pages) never waits on the forecast service: without a cached forecast it returns
     loading=True, a placeholder of the same size that today.js fills in."""
@@ -473,10 +520,36 @@ def _strip(complex: str = "", era: str = "", *, fetch: bool = True, answers: dic
     else:
         known, raw = today.peek(lat, lon)
     t = today.advice(raw, tdr) if raw else None
+    if t and preview:
+        t = t | preview
+        if "pm" in preview:
+            t["pm_band"] = today.pm_band(preview["pm"])[0]
     win = None
     if answers and t and t.get("best"):  # which windows to open at the airing hour (webapp/plan.py)
         win = plan.advice(answers, t["best"])
-    return dict(t=t, place=place, scope=scope, loading=not known, win=win)
+    compare = _compare(t)
+    pin = korea.point(lat, lon)
+    flow = mapflow.view(pin, t.get("sky"), t.get("pm")) if t else None
+    _, regions = today.regions(fetch=False)  # the map sheet; filled in by today.js when not cached yet
+    return dict(t=t, place=place, pin=pin, flow=flow, compare=compare, scope=scope, loading=not known, win=win,
+                regions=_region_view(regions))
+
+
+def _region_view(rows: list[dict] | None) -> list[dict] | None:
+    """Map-sheet rows with their place on the map."""
+    if rows is None:
+        return None
+    return [r | dict(xy=korea.point(r["lat"], r["lon"])) for r in rows]
+
+
+@app.get("/today/regions", response_class=HTMLResponse)
+def today_regions(request: Request, complex: str = ""):
+    """The map sheet's body: every region's fine dust and weather now (fetched once for all, cached 30 min)."""
+    lat, lon, place = today.DEFAULT
+    if (c := complexes.get(complex)) and c.lat and c.lon:
+        lat, lon, place = c.lat, c.lon, c.name
+    _, rows = today.regions()
+    return _page(request, "partials/regions.html", regions=_region_view(rows) or [], pin=korea.point(lat, lon), place=place)
 
 
 @app.get("/today/strip", response_class=HTMLResponse)
@@ -484,7 +557,7 @@ def today_strip(request: Request, complex: str = "", era: str = "", compact: boo
     """Live fragment for a page that had no cached forecast when it was rendered."""
     r = engine.get(run) if run else None
     return _page(request, "partials/today.html", compact=compact, run=r,
-                 **_strip(complex, era, answers=r.answers if r else None))
+                 **_strip(complex, era, answers=r.answers if r else None, preview=_preview(request)))
 
 
 # ---------------------------------------------------------------- installable app (PWA)

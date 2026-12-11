@@ -218,8 +218,8 @@ QUESTIONS: tuple[Question, ...] = (
     ),
     Question(
         "bays", "plan", "거실 창과 같은 쪽에 방이 몇 개 있나요?",
-        (Option("2", "1개", "2베이"), Option("3", "2개", "3베이"), Option("4", "3개", "4베이")),
-        default_text="3개(LH 표준평면 4베이)", grade="C",
+        (Option("2", "1개", "거실 + 방 1개"), Option("3", "2개", "거실 + 방 2개"), Option("4", "3개", "거실 + 방 3개")),
+        default_text="3개(LH 표준평면)", grade="C",
     ),
     Question(
         "master", "plan", "안방은 대략 몇 평인가요?",

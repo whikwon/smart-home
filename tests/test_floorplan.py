@@ -87,6 +87,7 @@ def test_advice_on_a_drawn_plan(tmp_path, monkeypatch):
     v = plan.advice(a, HOUR)
     assert "거실 창" in v["headline"] and "주방" in v["headline"] and v["in_side"] == "N"
     assert v["drawing"]["walls"] and any(w["kind"] == "core" for w in v["drawing"]["walls"])
+    assert v["open_min"] >= 1 and v["minutes"].endswith(f"{v['open_min']}분")
     c = plan.candidates(a)
     assert c["floor"] and len(c["ids"]) == 6 and c["selected"] == c["ids"]
 

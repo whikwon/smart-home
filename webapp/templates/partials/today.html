@@ -1,86 +1,121 @@
 {# Today: the sky's own screen. Place and temperature, one decision with its hours, then the air and the humidity limit. #}
-{% from "macros.html" import pm_chart, pixel %}
-<section class="today{% if loading %} today--loading{% endif %}" aria-labelledby="today-title"{% if loading %} aria-busy="true"{% endif %}>
+{% from "macros.html" import hours_chart, pixel, plan_mini, icon_px, sheet %}
+{# The hero: South Korea on the left with the home as a dot, fading to black on the right where the words sit. #}
+{% macro hero(place, pin, temp, cond, range, title=false, flow=none, link=none) -%}
+  {# with a link the whole hero opens the map sheet (regions now) #}
+  <{{ "a" if link else "div" }} class="today__hero"{% if link %} href="{{ link }}"{% endif %}>
+    <svg class="today__map" viewBox="{{ korea.VIEW }}" preserveAspectRatio="xMinYMid meet" aria-hidden="true">
+      <defs>
+        <clipPath id="map-clip"><rect x="-16" y="-6" width="{{ korea.VIEW.split()[2]|float + 16 }}" height="{{ korea.VIEW.split()[3]|float + 12 }}" /></clipPath>
+      </defs>
+      <path class="today__land" d="{{ korea.PATH }}" />
+      {% if flow %}
+        {# fine dust: small specks around the home, colour and number by today's grade (none when good) #}
+        {%- for p in flow.specks %}
+          <rect class="dust dust--{{ flow.level }}" x="{{ p.x }}" y="{{ p.y }}" width="2" height="2"
+            style="animation-delay: {{ p.delay }}s; animation-duration: {{ p.dur }}s; --bx: {{ p.bx }}px; --by: {{ p.by }}px" />
+        {%- endfor %}
+        {# weather: pixel clouds when overcast, rain lines or big snow dots falling across the map #}
+        <g class="weather" clip-path="url(#map-clip)">
+          {%- for c in flow.clouds %}
+            <g class="weather__cloud" style="animation-delay: {{ c.delay }}s">
+              {%- for q in c.cells %}<rect class="weather__puff{% if q.soft %} weather__puff--soft{% endif %}" x="{{ q.x }}" y="{{ q.y }}" width="{{ flow.px }}" height="{{ flow.px }}" />{% endfor %}
+            </g>
+          {%- endfor %}
+          {%- for d in flow.drops %}
+            {% if flow.fall == "snow" %}<rect class="weather__flake" x="{{ d.x }}" y="{{ d.y }}" width="3.6" height="3.6" style="animation-duration: {{ d.dur }}s; animation-delay: {{ d.delay }}s" />
+            {% else %}<line class="weather__drop" x1="{{ d.x }}" y1="{{ d.y }}" x2="{{ d.x }}" y2="{{ d.y + 5 }}" style="animation-duration: {{ d.dur }}s; animation-delay: {{ d.delay }}s" />{% endif %}
+          {%- endfor %}
+        </g>
+      {% endif %}
+      <circle class="today__pulse" cx="{{ pin[0] }}" cy="{{ pin[1] }}" r="3" />
+      <circle class="today__pin" cx="{{ pin[0] }}" cy="{{ pin[1] }}" r="3" />
+    </svg>
+    <div class="today__info">
+      <p class="today__place">{{ place }}</p>
+      {% if title %}<h2 id="today-title" class="today__cond">{{ cond }}</h2>{% else %}<p class="today__temp">{{ temp }}</p>
+      <p class="today__cond">{{ cond }}</p>{% endif %}
+      <p class="today__range">{{ range }}</p>
+      {% if link %}<span class="visually-hidden">지역별 날씨와 미세먼지 보기</span>{% endif %}
+    </div>
+  </{{ "a" if link else "div" }}>
+{%- endmacro %}
+<section class="today{% if loading %} today--loading{% endif %}" aria-labelledby="today-title"{% if loading %} aria-busy="true"{% endif %}{% if t %} data-forecast-time="{{ t.fetched }} 업데이트{{ ' · 업데이트가 늦어지고 있어요' if t.stale }}"{% endif %}>
   {% if loading %}
     {# Same shape as the loaded screen, so filling it in moves nothing below it. #}
-    <div class="today__hero">
-      <p class="today__place">{{ place }}</p>
-      <p class="today__temp">–°</p>
-      <p class="today__cond">불러오는 중</p>
-      <p class="today__range">&nbsp;</p>
-    </div>
+    {{ hero(place, pin, "–°", "불러오는 중", "&nbsp;"|safe) }}
     <div class="glass">
-      <p class="glass__label">창문 열기</p>
       <h2 id="today-title" class="today__headline">&nbsp;</h2>
     </div>
   {% elif t %}
-    <div class="today__hero">
-      <p class="today__place">{{ place }}</p>
-      <p class="today__temp">{{ t.temp }}°</p>
-      <p class="today__cond">미세먼지 {{ t.pm_band }}</p>
-      <p class="today__range">최고 {{ t.t_high }}° · 최저 {{ t.t_low }}°</p>
-    </div>
+    {{ hero(place, pin, t.temp ~ "°", (t.sky.text ~ " · " if t.sky else "") ~ "미세먼지 " ~ t.pm_band, "최고 " ~ t.t_high ~ "° · 최저 " ~ t.t_low ~ "°", flow=flow, link="#now-map") }}
 
     <div class="glass">
-      <p class="glass__label">창문 열기</p>
-      <div class="glass__head">
+      {% set mins = win.open_min if win and win.open_min else none %}
+      {% set drawn = run and win and win.drawing and not win.empty %}
+      <div class="glass__head glass__head--center">
       {% if t.best and t.best.ok %}
-        <h2 id="today-title" class="today__headline">창문은 {{ t.best.day }} {{ t.best.hour }}시에 10분 여세요</h2>
+        <h2 id="today-title" class="today__headline">{% if t.hourly %}<a class="today__headline-link" href="#next-24h">{% endif %}창문은 {{ t.best.day }} {{ t.best.hour }}시에<br>{% if mins %}딱 {{ mins }}분만{% else %}10분{% endif %} 여세요{% if t.hourly %}</a>{% endif %}</h2>
       {% elif t.best %}
-        <h2 id="today-title" class="today__headline">오늘은 {{ t.best.hour }}시에 잠깐만 여세요</h2>
+        <h2 id="today-title" class="today__headline">{% if t.hourly %}<a class="today__headline-link" href="#next-24h">{% endif %}오늘은 {{ t.best.hour }}시에<br>{{ "딱 " ~ mins ~ "분만" if mins else "잠깐만" }} 여세요{% if t.hourly %}</a>{% endif %}</h2>
       {% else %}
         <h2 id="today-title" class="today__headline">시간별 예보가 없어요</h2>
       {% endif %}
-      {{ pixel("win", "wide") }}
+      {% if drawn %}
+        {# the home's drawing with the windows to open; it opens the full airflow view on the run page #}
+        <a class="today__plan" href="/runs/{{ run.id }}?tab=trade#plan" aria-label="{{ win.headline }} · 우리 집 바람길 보기">{{ plan_mini(win.drawing, win.pick) }}</a>
+      {% else %}
+        {{ pixel("win", "wide") }}
+      {% endif %}
       </div>
-      {% if win and win.headline %}
-        {# which windows, from the home's drawing (webapp/plan.py); the run page has the picture #}
-        <p class="glass__sub today__windows">{{ win.headline }} · 공기가 한 번 바뀌는 데 <span class="today__minutes">{{ win.minutes }}</span>{% if run %} · <a href="/runs/{{ run.id }}?tab=trade#plan">우리 집 창 보기</a>{% endif %}</p>
-      {% endif %}
-      {% if t.hourly %}
-        <ol class="hours" role="list">
-          {% for x in t.hourly[:12] %}
-            <li class="hours__item{% if x.best %} hours__item--best{% endif %}">
-              <span>{{ "지금" if loop.first else x.hour ~ "시" }}</span>
-              <i class="hours__dot level--{{ 'best' if x.best else x.level }}" aria-hidden="true"></i>
-              <span>{{ x.temp }}°</span>
-            </li>
+      {% if compare %}
+        {# why that hour: fine dust and temperature now, beside the recommended hour #}
+        <a class="compare{% if compare.single %} compare--single{% endif %}"{% if t.hourly %} href="#next-24h"{% endif %}>
+          {% for c in ([compare.best] if compare.single else [compare.now, compare.best]) %}
+            <div class="compare__card{% if loop.last %} compare__card--best{% endif %}">
+              <p class="compare__title">{{ c.title }}</p>
+              <p class="compare__row">{{ icon_px("dust", c.grade) }}<span class="visually-hidden">미세먼지</span><b class="compare__value">{{ c.pm }}</b> {{ c.pm_word }}</p>
+              <p class="compare__row">{{ icon_px("temp", c.tone) }}<span class="visually-hidden">기온</span><b class="compare__value">{{ c.temp }}°</b> {{ c.temp_word }}</p>
+            </div>
           {% endfor %}
-        </ol>
+        </a>
       {% endif %}
+    </div>
+
+    {# humidity: how high to go tonight before the cold corners grow mould #}
+    <div class="glass humid">
+      {{ pixel("humid", "card") }}
+      <div class="humid__body">
+        <p class="glass__label humid__label">실내 습도</p>
+        <p class="humid__value"><b class="glass__value">{{ t.mould[0] }}%</b> 넘지 않게</p>
+        <p class="glass__sub">오늘 밤 {{ t.t_low }}°까지 추워져서, 습도가 이보다 높으면 차가운 벽 모서리에 곰팡이가 생겨요</p>
+      </div>
     </div>
 
     {% if t.hourly %}
-      <div class="glass">
-        <p class="glass__label">미세먼지 · 앞으로 24시간</p>
-        {{ pm_chart(t.hourly) }}
-        <p class="chart-legend" aria-hidden="true">
-          <span><i class="level--good"></i>좋음</span><span><i class="level--ok"></i>보통</span><span><i class="level--bad"></i>나쁨</span><span><i class="level--best"></i>창 열기</span>
-        </p>
-      </div>
+      {# the 24 hours behind the window card: why that hour, hour by hour #}
+      {% call sheet("next-24h", "앞으로 24시간") %}
+        <div class="hours-sheet">
+          <h2 class="hours-sheet__title">앞으로 24시간</h2>
+          {{ hours_chart(t.hourly) }}
+          <p class="hours-sheet__legend" aria-hidden="true">
+            {%- for k, label in [("good", "좋음"), ("ok", "보통"), ("bad", "나쁨"), ("vbad", "매우나쁨"), ("worst", "최악")] %}
+              <span><i class="dust-bar--{{ k }}"></i>{{ label }}</span>
+            {%- endfor %}
+          </p>
+          <p class="hours-sheet__note">미세먼지는 PM2.5(µg/㎥), 점선은 35예요</p>
+        </div>
+      {% endcall %}
     {% endif %}
 
-    <div class="glass-pair">
-      <div class="glass">
-        <p class="glass__label">가습</p>
-        <div class="glass__head glass__head--stack">{{ pixel("humid", "card") }}<p class="glass__value">{{ t.mould[0] }}%</p></div>
-        <p class="glass__sub">까지만 올려요 · 오늘 밤 최저 {{ t.t_low }}°</p>
+    {# the map large: every region's fine dust and weather now (partials/regions.html; today.js fills it if not cached) #}
+    {% call sheet("now-map", "지금 전국") %}
+      <div class="regions" data-regions{% if regions is none %} data-pending{% endif %}>
+        <h2 class="regions__title">지금 전국</h2>
+        {% include "partials/regions.html" %}
       </div>
-      <div class="glass">
-        <p class="glass__label">미세먼지</p>
-        <div class="glass__head glass__head--stack">
-          {{ pixel("dust-" ~ ("good" if t.pm is not none and t.pm <= 15 else "ok" if t.pm is not none and t.pm <= 35 else "bad"), "card") }}
-          <p class="glass__value">{{ t.pm if t.pm is not none else "–" }}</p>
-        </div>
-        <p class="glass__sub">µg/㎥ · 바깥 습도 {{ t.rh }}%</p>
-      </div>
-    </div>
-    <p class="footnote">{{ t.fetched }} 예보{% if t.stale %} · <strong>업데이트가 늦어지고 있어요</strong>{% endif %} · 가습이 넘으면 차가운 모서리에 곰팡이가 생길 수 있어요</p>
+    {% endcall %}
   {% else %}
-    <div class="today__hero">
-      <p class="today__place">{{ place }}</p>
-      <h2 id="today-title" class="today__cond">날씨를 불러오지 못했어요</h2>
-      <p class="today__range">잠시 뒤 다시 열어 주세요</p>
-    </div>
+    {{ hero(place, pin, "", "날씨를 불러오지 못했어요", "잠시 뒤 다시 열어 주세요", title=true) }}
   {% endif %}
 </section>

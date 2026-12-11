@@ -1,24 +1,24 @@
-{# The home as the calculation sees it (webapp/plan.py): rooms, the windows this household can open, and which
-   ones to open at today's airing hour. Tapping a window in the drawing ticks it in the list below (plan.js); the
-   list and the shape choices are a plain form, so it works without JS. #}
+{# The home as the calculation sees it (webapp/plan.py): which windows to open, then the air going through the rooms
+   (airflow.js; tapping a window or a room tries it, nothing is saved), other ways, and a sheet to fix the home's
+   windows and shape (a plain form posting to /runs/{id}/plan, so it works without JS; plan.js ticks the form's
+   windows when the drawing's are tapped). #}
+{% from "macros.html" import sheet %}
 {% set v = plan.view %}
 {% set d = v.drawing %}
 <section class="section plan" id="plan" data-panel="trade" data-plan data-run="{{ run.id }}"{% if plan.loading %} data-loading{% endif %} aria-labelledby="plan-title">
   <div class="glass">
     <p class="glass__label">우리 집 창문</p>
     {% if v.empty %}
-      <h2 id="plan-title" class="plan__headline">열 수 있는 창을 그림에서 골라 주세요</h2>
+      <h2 id="plan-title" class="plan__headline">열 수 있는 창을 골라 주세요</h2>
     {% else %}
-      <h2 id="plan-title" class="plan__headline">{{ v.headline }}</h2>
-      <p class="glass__sub">
-        {%- if v.when %}{{ v.when }} 기준{% if v.wind %} · 바람 {{ v.wind.dir_ko }} {{ v.wind.speed }}m/s{% endif %}
-        {%- else %}바람 2.5m/s, 방향 모름 기준{% endif %} · 집 안 공기가 한 번 바뀌는 데 {{ v.minutes }}
-      </p>
+      {# like the today card: when and how long, then which windows and why, one line each #}
+      <h2 id="plan-title" class="plan__headline">
+        {%- if v.when %}{{ v.when }}에<br>{% endif %}{{ v.headline | replace("을 같이 여세요", "을 같이") | replace("을 여세요", "을") }} {{ v.open_min ~ "분" if v.open_min }} 여세요</h2>
+      {% if v.why %}<p class="glass__sub">{{ v.why }}예요</p>{% endif %}
     {% endif %}
 
-    <form class="stack" method="post" action="/runs/{{ run.id }}/plan" data-plan-form>
-      {# airflow.js swaps this drawing for the room-by-room airflow view (/runs/{id}/airflow); without JS it stays #}
-      <div class="airflow" data-airflow data-run="{{ run.id }}">
+    {# airflow.js swaps this drawing for the room-by-room airflow view (/runs/{id}/airflow); without JS it stays #}
+    <div class="airflow" data-airflow data-run="{{ run.id }}" data-own="{{ 'yes' if plan.cand.floor else '' }}" data-open-min="{{ v.open_min or '' }}">
       <div data-af-fallback>
       <svg class="plan__svg" viewBox="{{ d.view }}" role="group" aria-label="계산에 쓴 우리 집 모양과 창문">
         {% if not d.walls %}<rect class="plan__box" x="{{ d.box.x }}" y="{{ d.box.y }}" width="{{ d.box.w }}" height="{{ d.box.h }}" rx="1" />{% endif %}
@@ -61,28 +61,52 @@
       </div>
       <svg class="plan__svg airflow__svg" data-af-svg role="group" aria-label="방마다 바람이 지나가는 길" hidden></svg>
       <div class="airflow__bar" data-af-bar hidden>
-        <button class="button button--small" type="button" data-af-play>다시 보기</button>
-        <input class="airflow__time" type="range" min="0" max="30" step="1" value="0" data-af-time aria-label="창을 연 뒤 지난 시간" />
-        <span class="airflow__clock" data-af-clock>0분</span>
+        <button class="airflow__play" type="button" data-af-play aria-label="처음부터 다시 재생">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg>
+        </button>
+        <div class="airflow__track">
+          <input class="airflow__time" type="range" min="0" max="30" step="1" value="0" data-af-time aria-label="창을 연 뒤 지난 시간" />
+          {# the scale: 0 and the end below the track, and a mark at the recommended minutes (airflow.js places it) #}
+          <span class="airflow__scale" aria-hidden="true"><span>0분</span><span data-af-end></span></span>
+          <span class="airflow__mark" data-af-mark hidden aria-hidden="true"></span>
+        </div>
+        <span class="airflow__clock" data-af-clock>0분 뒤</span>
       </div>
-      <p class="small muted" data-af-hint hidden>그림에서 창을 누르면 열고 닫고, 방을 누르면 방문을 열고 닫아 볼 수 있어요. 노란 기운이 남은 방은 아직 옛 공기예요.</p>
-      <p class="glass__sub" data-af-summary aria-live="polite"></p>
+      <div data-af-hint hidden>
+        <p class="airflow__key" aria-label="그림 읽는 법">
+          <span><span class="airflow__steps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>바뀐 공기 0→100%</span>
+          <span><b class="airflow__chev" aria-hidden="true">›</b>바람길</span>
+          <span><i class="airflow__swatch airflow__swatch--window"></i>열린 창</span>
+        </p>
       </div>
+      <p class="plan__result" data-af-summary aria-live="polite"></p>
+    </div>
 
-      {% if v.rows %}
-        <ul class="list plan__rows" role="list">
-          {% for r in v.rows %}
-            <li class="plan__row{% if r.best %} plan__row--best{% endif %}">
-              <span class="row__main"><span class="row__title">{{ r.name }}</span><span class="row__sub">{{ r.sub }}</span></span>
-              <span class="plan__minutes">{{ r.value }}</span>
-            </li>
-          {% endfor %}
-        </ul>
-      {% endif %}
-      {% if v.note %}<p class="glass__sub">{{ v.note }}</p>{% endif %}
+    {% set others = v.rows | rejectattr("best") | list %}
+    {% if others %}
+      <p class="plan__label">다른 방법</p>
+      <ul class="plan__rows" role="list">
+        {% for r in others %}
+          <li class="plan__row">
+            <span class="row__main"><span class="row__title">{{ r.name }}</span><span class="row__sub">{{ r.sub }}</span></span>
+            <span class="plan__minutes">{{ r.value }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
 
-      <fieldset class="plan__pick">
-        <legend class="plan__legend">열 수 있는 창 <span class="muted small">추천은 여기서 고른 창 안에서 해요</span></legend>
+    <a class="plan__edit" href="#plan-edit">
+      <span class="row__main"><span class="row__title">우리 집 창 설정</span><span class="row__sub">{{ "직접 그린 평면" if plan.cand.floor else "기본 모양으로 계산 중" }} · 열 수 있는 창 {{ plan.cand.selected | length }}개</span></span>
+      <span class="plan__chevron" aria-hidden="true">›</span>
+    </a>
+  </div>
+
+  {# fixing the home: outside the glass card, so the fixed sheet is not trapped by its backdrop filter #}
+  {% call sheet("plan-edit", "우리 집 창 설정") %}
+    <form class="stack plan__form" method="post" action="/runs/{{ run.id }}/plan" data-plan-form>
+      <h2 class="plan__sheet-title">우리 집 창 설정</h2>
+        <fieldset class="plan__pick">
+        <legend class="plan__legend">열 수 있는 창 <span class="muted small">추천은 이 창들 안에서 골라요</span></legend>
         <div class="field__options field__options--compact">
           {% for wid in plan.cand.ids %}
             <label class="choice choice--compact">
@@ -93,9 +117,8 @@
           {% endfor %}
         </div>
       </fieldset>
-
-      <details class="group plan__shape">
-        <summary class="group__summary">모양 고치기 <span class="muted small">{{ "방향 · 평면 다시 그리기" if plan.cand.floor else "방향 · 방 개수 · 안방 크기" }}</span></summary>
+      <section class="stack plan__shape" aria-label="모양">
+        <p class="plan__legend">모양 <span class="muted small">{{ "방향 · 평면 다시 그리기" if plan.cand.floor else "방향 · 방 개수 · 안방 크기" }}</span></p>
         <div class="stack">
           <a class="button" href="/runs/{{ run.id }}/plan/edit">{{ "평면 고치기" if plan.cand.floor else "우리 집 평면 직접 그리기" }}</a>
           {% for q in plan.questions %}
@@ -109,22 +132,19 @@
                     {% if o.note %}<span class="choice__note">{{ o.note }}</span>{% endif %}
                   </label>
                 {% endfor %}
-                <label class="choice choice--compact choice--unknown">
+                <label class="choice choice--compact">
                   <input class="choice__input" type="radio" name="{{ q.key }}" value=""{% if not plan.answers.get(q.key, "") %} checked{% endif %} />
-                  <span class="choice__label">모름 · {{ q.default_text }}</span>
+                  <span class="choice__label">모름 · {{ q.default_text | euro }} 계산</span>
                 </label>
               </div>
             </fieldset>
           {% endfor %}
         </div>
-      </details>
-
-      <button class="button button--primary" type="submit" data-plan-save>저장하고 다시 보기</button>
+      </section>
+      <div class="plan__save">
+        <p class="plan__basis">다시 계산하면 고른 내용이 저장돼요</p>
+        <button class="button button--primary" type="submit" data-plan-save>다시 계산</button>
+      </div>
     </form>
-    {% if plan.cand.floor %}
-      <p class="footnote">직접 그린 평면이에요. 주황 벽은 계단·엘리베이터, 점선은 옆집, 청록은 복도예요. 시간은 창이 열리는 정도, 주변 동, 바람 세기에 따라 범위로 보여드려요.</p>
-    {% else %}
-      <p class="footnote">그림은 계산에 쓴 모양이라 실제 평면과 다를 수 있어요. <a href="/runs/{{ run.id }}/plan/edit">우리 집 평면을 직접 그리면</a> 창 추천이 정확해져요.</p>
-    {% endif %}
-  </div>
+  {% endcall %}
 </section>

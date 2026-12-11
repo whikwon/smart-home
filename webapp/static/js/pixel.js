@@ -67,25 +67,7 @@ const FONT = {
   2: ["###", "..#", "###", "#..", "###"],
   3: ["###", "..#", "###", "..#", "###"],
   deg: ["##", "##"],
-  z: ["####", "..#.", ".#..", "####"],
 };
-const zz = (g, x, y, c = "#") => g.s(x, y, FONT.z, c);
-
-// a person standing, facing left; the arm is drawn per frame
-const PERSON = [
-  ".###.",
-  ".###.",
-  ".###.",
-  "..#..",
-  ".###.",
-  ".####",
-  ".###.",
-  ".###.",
-  ".#.#.",
-  ".#.#.",
-  ".#.#.",
-  ".#.#.",
-];
 
 // a bed with a sleeper, head on the left
 const BED = [
@@ -100,7 +82,7 @@ const BED = [
 
 const S = {};
 
-// ---- hood: the arm presses the button, the light comes on, smoke is pulled up ----
+// ---- hood: the button lights, the light comes on, smoke is pulled up ----
 S.hood = {
   w: 28,
   h: 20,
@@ -115,27 +97,6 @@ S.hood = {
     if (on) g.r(6, 7, 8, 1, "y");
     g.r(5, 14, 9, 1).r(6, 15, 7, 1).r(14, 14, 4, 1);
     g.r(2, 16, 17, 1).r(2, 17, 1, 3, "+").r(18, 17, 1, 3, "+");
-    g.r(0, 19, 28, 1, "+");
-    g.s(21, 8, PERSON);
-    const arm = t === 3 || t === 6 ? "mid" : t === 4 || t === 5 ? "up" : "down";
-    if (arm === "down") g.r(21, 12, 1, 4);
-    if (arm === "mid")
-      g.pts([
-        [21, 12],
-        [20, 11],
-        [19, 11],
-        [18, 10],
-      ]);
-    if (arm === "up")
-      g.pts([
-        [21, 12],
-        [20, 11],
-        [20, 10],
-        [19, 9],
-        [19, 8],
-        [18, 7],
-        [18, 6],
-      ]);
     [6, 9, 12].forEach((c, i) => {
       for (let y = on ? 8 : 9; y <= 13; y++) {
         const wig = [0, 1, 1, 0, 0, -1, -1, 0][(y + t + i * 3) % 8];
@@ -164,13 +125,8 @@ S.door = {
   rest: 10,
   draw(g, t) {
     g.s(0, 12, BED);
-    g.r(0, 19, 28, 1, "+");
     g.r(18, 4, 8, 1).r(18, 4, 1, 15).r(25, 4, 1, 15);
     DOOR_LEAF[t < 2 || t >= 18 ? 0 : t === 2 || t === 17 ? 1 : 2](g);
-    const zp = t % 4;
-    zz(g, 4 + zp, 8 - zp, zp === 3 ? "+" : "#");
-    const q = (t + 2) % 4;
-    zz(g, 9 + q, 5 - q, "+");
     if (t >= 3 && t <= 16) {
       [0, 2, 4].forEach((o) => {
         const k = t - 3 - o;
@@ -225,7 +181,6 @@ S.vent = {
   draw(g, t) {
     g.box(13, 0, 15, 9);
     g.s(15, 1, ["..+++..", ".+...+.", "+.....+", "+.....+", "+.....+", ".+...+.", "..+++.."]);
-    g.r(23, 2, 3, 1, "+").r(23, 4, 3, 1, "+").r(23, 6, 3, 1, "+");
     g.pts(BLADES[t % 4].map(([x, y]) => [18 + x, 4 + y]));
     g.p(18, 4);
     AIR.forEach((path, i) =>
@@ -234,13 +189,10 @@ S.vent = {
       }),
     );
     g.s(0, 12, BED);
-    g.r(0, 19, 28, 1, "+");
-    const q = Math.floor(t / 2) % 4;
-    zz(g, 5 + q, 8 - q, q === 3 ? "+" : "#");
   },
 };
 
-// ---- thermo: press minus, 23° becomes 22°, the floor's heat calms down ----
+// ---- thermo: press minus, 23° becomes 22° ----
 // a 1-dot circle r=7 around (8,8), open at the bottom, ordered clockwise from bottom-left
 const RING = (() => {
   const set = new Map();
@@ -268,17 +220,6 @@ const RING = (() => {
     .sort((p, q) => cw(p) - cw(q))
     .map(([dx, dy]) => [8 + dx, 8 + dy]);
 })();
-const heatWave = (g, x, y, ph, big) => {
-  if (big)
-    g.pts([
-      [x, y + ph],
-      [x + 1, y + 1 - ph],
-      [x + 2, y + ph],
-      [x + 3, y + 1 - ph],
-      [x + 4, y + ph],
-    ]);
-  else g.r(x, y + 1, 5, 1, "+");
-};
 S.thermo = {
   w: 28,
   h: 20,
@@ -295,8 +236,6 @@ S.thermo = {
       .s(12, 6, FONT.deg, c);
     if (t === 4) g.r(19, 6, 7, 7).r(21, 9, 3, 1, "_");
     else g.box(19, 5, 7, 7).r(21, 8, 3, 1);
-    [1, 8, 15].forEach((x) => heatWave(g, x, 16, t % 2, !after));
-    g.r(0, 19, 18, 1, "+");
   },
 };
 

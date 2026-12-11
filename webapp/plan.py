@@ -267,11 +267,23 @@ def _hour(hour: dict | None) -> tuple[float, float, float | None]:
     return 22.0 - t_out, u10, (hour.get("wind_dir") if hour else None)
 
 
+def _why(hour: dict) -> str:
+    """Why that hour (today.advice picks the warmest daytime hour with PM2.5 at or under 35, else the cleanest)."""
+    return "낮 중 가장 따뜻하고 미세먼지가 낮은 때" if hour.get("ok", True) else "오늘 미세먼지가 가장 낮은 때"
+
+
+def _wind(u10: float, wd: float | None) -> dict:
+    """The wind in plain words: where from, how strong (calm under 1.5 m/s, where the direction stops mattering)."""
+    strength = "잔잔한" if u10 < CALM else "약한" if u10 < 4 else "보통" if u10 < 8 else "센"
+    return dict(speed=round(u10, 1), dir_ko=compass_ko(wd) if wd is not None else "", strength=strength)
+
+
 def _when(out: dict, hour: dict | None, u10: float, wd: float | None) -> None:
     if hour:
         out["when"] = f"{hour.get('day', '오늘')} {hour['hour']}시"
+        out["why"] = _why(hour)
         if hour.get("wind") is not None:
-            out["wind"] = dict(speed=round(u10, 1), dir_ko=compass_ko(wd) if wd is not None else "")
+            out["wind"] = _wind(u10, wd)
 
 
 def advice_floor(a: dict, fp, hour: dict | None) -> dict:
@@ -319,17 +331,21 @@ def advice_floor(a: dict, fp, hour: dict | None) -> dict:
         out["rows"].append(dict(name=label(best_pair), sub="다른 벽 창 같이 열기", value=_span(best), best=True))
         out["rows"].append(dict(name=by[lead]["label"], sub="한쪽만 열기", value=_span(single), best=False))
         if len(sel) > 2:
-            out["rows"].append(dict(name="고른 창 모두", sub=f"{len(sel)}개, 방문도 열고", value=_span(run(sel)[0]),
+            out["rows"].append(dict(name=" · ".join(by[i]["label"].removesuffix(" 창") for i in sel) + " 창 모두",
+                                    sub="방문도 열고", value=_span(run(sel)[0]),
                                     best=False))
         calm = u10 < CALM
         strong = max(abs(v) for v in q.values()) > 0.15 * vol  # a real through-flow, not a whisper
         if not calm and wd is not None and strong:
             flows = {i: ("in" if q[i] > 0 else "out") for i in best_pair}
             entry = next(i for i in best_pair if q[i] > 0)
+            leave = next(i for i in best_pair if q[i] <= 0)
             out["note"] = f"바람은 {by[entry]['label']}으로 들어와요."
+            out["through"] = f"{by[entry]['label']}으로 들어와 {by[leave]['label']}으로 나가요"
             out["in_side"] = by[entry]["side"]
         elif calm:
             out["note"] = "바람이 약해서 안팎 온도 차로 공기가 바뀌어요."
+            out["through"] = "바람이 약해 안팎 온도 차로 바뀌어요"
         elif wd is not None:
             out["note"] = "바람이 두 창 사이로 잘 통하지 않는 방향이에요."
         rooms = {fp.room(by[i]["room"]).kind for i in best_pair}
@@ -345,6 +361,7 @@ def advice_floor(a: dict, fp, hour: dict | None) -> dict:
         out["headline"] = f"{label(pick)}을 여세요"
     out["pick"] = pick
     out["minutes"] = _span(best)
+    out["open_min"] = max(1, round(best["p95"]))  # the top of the range: long enough in most homes
     out["drawing"] = drawing_floor(a, fp, flows, tuple(pick), wd)
     return out
 
@@ -382,8 +399,9 @@ def advice_schematic(a: dict, hour: dict | None) -> dict:
     out = dict(when=None, wind=None, empty=not sel, rows=[], pick=[], note="", in_side=None)
     if hour:
         out["when"] = f"{hour.get('day', '오늘')} {hour['hour']}시"
+        out["why"] = _why(hour)
         if hour.get("wind") is not None:
-            out["wind"] = dict(speed=round(u10, 1), dir_ko=compass_ko(wd) if wd is not None else "")
+            out["wind"] = _wind(u10, wd)
     if not sel:
         out["drawing"] = drawing(a, [], None, wd)
         return out
@@ -402,7 +420,13 @@ def advice_schematic(a: dict, hour: dict | None) -> dict:
         single = opt([lead_f])
         out["rows"].append(dict(name=_names([lead_f]), sub="한쪽만 열기", value=_span(single), best=False))
         if len(sel) > 2:
-            out["rows"].append(dict(name="고른 창 모두", sub=f"{len(sel)}개, 방문도 열고", value=_span(opt(sel)), best=False))
+            out["rows"].append(dict(name=f"{_names(sel).removesuffix(' 창')} 창 모두", sub="방문도 열고", value=_span(opt(sel)),
+                                    best=False))
+        if side_in:
+            a_in, a_out = (lead_f, lead_b) if side_in == "front" else (lead_b, lead_f)
+            out["through"] = f"{WINDOW_LABEL[a_in]}으로 들어와 {WINDOW_LABEL[a_out]}으로 나가요"
+        elif calm:
+            out["through"] = "바람이 약해 안팎 온도 차로 바뀌어요"
         if calm:
             why = "바람이 약해서 안팎 온도 차로 공기가 바뀌어요."
         elif side_in:
@@ -425,12 +449,14 @@ def advice_schematic(a: dict, hour: dict | None) -> dict:
         out["headline"] = f"{_names(pick)}을 여세요"
     out["pick"] = pick
     out["minutes"] = _span(best)
+    out["open_min"] = max(1, round(best["p95"]))  # the top of the range: long enough in most homes
     out["drawing"] = drawing(a, sel, flows, wd)
     return out
 
 
 # ---------------------------------------------------------------- airflow view (room by room, airlab.roomflow)
 SNAPSHOT_MIN = 5.0  # the moment the summary sentence describes
+AIRFLOW_MIN = 30.0  # long enough that the slow rooms' time to 90% changed is usually inside the run
 
 
 def _topic(words: list[str]) -> str:
@@ -441,7 +467,8 @@ def _topic(words: list[str]) -> str:
     return text + ("은" if batchim else "는")
 
 
-def airflow_view(a: dict, hour: dict | None, open_ids: list[str] | None = None, shut: set[str] | None = None) -> dict:
+def airflow_view(a: dict, hour: dict | None, open_ids: list[str] | None = None, shut: set[str] | None = None,
+                 at: float | None = None) -> dict:
     """Room-by-room airflow for one set of open windows and closed doors, as drawing coordinates, old-air shares
     over time and particle paths. Without a drawn plan the closest starting shape stands in."""
     from airlab import roomflow as rf
@@ -470,7 +497,8 @@ def airflow_view(a: dict, hour: dict | None, open_ids: list[str] | None = None, 
     volumes, gaps = floorplan.network(fp, shut)
     res = rf.solve(volumes, [rf.Window(i, ops[i]["room"], ops[i]["w"], ops[i]["h"], ops[i]["az"], ops[i]["sr"])
                              for i in open_ids],
-                   [rf.Gap(g["a"], g["b"], g["kind"], g["length"]) for g in gaps], u10, wd, 22.0 - d_t)
+                   [rf.Gap(g["a"], g["b"], g["kind"], g["length"]) for g in gaps], u10, wd, 22.0 - d_t,
+                   minutes=AIRFLOW_MIN)
     d = drawing_floor(a, fp, None, (), wd)
     X, Y = d.pop("to_view")
     room_by = {r["id"]: r for r in d["rooms"]}
@@ -478,16 +506,26 @@ def airflow_view(a: dict, hour: dict | None, open_ids: list[str] | None = None, 
     door_rooms = {g["door"] for g in gaps if g.get("door")}
     k5 = int(np.argmin(np.abs(res.times - SNAPSHOT_MIN)))
     t90 = rf.time_to(res.old, res.times, 0.1)
+    t50 = rf.time_to(res.old, res.times, 0.5)  # the yellow on the drawing: still mostly old air
     rooms = []
     for i, rid in enumerate(res.rooms):
         rooms.append(dict(room_by[rid], door=rid in door_rooms, shut=rid in shut,
-                          old=[round(float(c), 3) for c in res.old[:, i]], t90=t90[i]))
-    links = []
+                          old=[round(float(c), 3) for c in res.old[:, i]], t90=t90[i], t50=t50[i]))
+    links, crossings = [], []
     for g, q in zip(gaps, res.q_gap):
         if abs(q) < 30 or g.get("mid") is None:
             continue
         mid = (X(g["mid"][0]), Y(g["mid"][1]))
         path = [centre[g["a"]], mid, centre[g["b"]]]
+        # the chevrons cross this wall at the door, square to it (webapp/chevrons.py)
+        ra = room_by[g["a"]]
+        upright = min(abs(mid[0] - ra["x"]), abs(mid[0] - ra["x"] - ra["w"])) < min(abs(mid[1] - ra["y"]),
+                                                                                  abs(mid[1] - ra["y"] - ra["h"]))
+        a_, b_ = (g["a"], g["b"]) if q > 0 else (g["b"], g["a"])
+        half = 8.0 if g["kind"] == "open" else 3.0  # an opening between open spaces is wide; a door is not
+        along = mid[1] if upright else mid[0]
+        crossings.append(dict(a=a_, b=b_, x=mid[0], y=mid[1], flat=not upright, lo=along - half, hi=along + half,
+                              q=abs(q)))
         links.append(dict(path=path if q > 0 else path[::-1], q=round(abs(q))))
     wins = []
     for w in d["windows"]:
@@ -501,16 +539,33 @@ def airflow_view(a: dict, hour: dict | None, open_ids: list[str] | None = None, 
         if q is not None and abs(q) >= 30:
             outside = (round(mid[0] + nx * 6, 2), round(mid[1] + ny * 6, 2))
             path = [outside, mid, centre[ops[w["id"]]["room"]]]
+            room = ops[w["id"]]["room"]
+            span = sorted((w["y1"], w["y2"])) if nx else sorted((w["x1"], w["x2"]))
+            crossings.append(dict(a="out" if q > 0 else room, b=room if q > 0 else "out", x=mid[0], y=mid[1],
+                                  flat=not nx, lo=(span[0] + span[1]) / 2, hi=(span[0] + span[1]) / 2, q=abs(q),
+                                  out=outside))  # the way goes through the window's middle
             links.append(dict(path=path if q > 0 else path[::-1], q=round(abs(q))))
-    fresh = [r["name"] for r in rooms if r["old"][k5] <= 0.2]
-    stale = [r["name"] for r in rooms if r["old"][k5] >= 0.7]
-    parts = []
-    if fresh:
-        parts.append(f"{_topic(fresh)} 공기가 80% 넘게 바뀌어요")
+    # one line: the rooms the open windows barely reach (their doors matter), or that every room changes
+    # the rooms people live in (not the hall, not an unheated balcony), at the minutes the card recommends,
+    # by the drawing's own rule: yellow = old air at or above half
+    lived = [r for r in rooms if r["kind"] not in ("entry", "balcony")]
+    ka = int(np.argmin(np.abs(res.times - at))) if at else None
+    slow_at = [r["name"] for r in lived if ka is not None and r["old"][ka] >= 0.5]
+    fast_at = [r["name"] for r in lived if ka is not None and r["old"][ka] < 0.5]
+    slow_shut = any(r["shut"] for r in lived if r["name"] in slow_at)
+    clear = [r["t50"] for r in lived]
+    clear_min = None if any(c is None for c in clear) else int(math.ceil(max(clear, default=0) / 5) * 5)
+    stale = [r for r in rooms if r["old"][k5] >= 0.7]
+    summary = "바람길을 따라 모든 방 공기가 바뀌어요"
     if stale:
-        parts.append(f"{_topic(stale)} 30%도 안 바뀌어요")
-    summary = f"{SNAPSHOT_MIN:g}분 뒤 " + (", ".join(parts) if parts else "모든 방이 조금씩 바뀌어요") + "."
+        summary = f"다만 {_topic([r['name'] for r in stale])} 바람길에서 멀어 더 오래 걸려요"
+        if any(r["shut"] for r in stale):  # only then is the door the lever
+            summary += " · 방문을 열어 두면 빨라져요"
+    from . import chevrons
+
     return dict(view=d["view"], walls=d["walls"], rooms=rooms, windows=wins, links=links,
+                chevrons=chevrons.chains(crossings), sprites=chevrons.SPRITES,
                 times=[round(float(x), 2) for x in res.times], summary=summary, own=own,
+                at=at, slow_at_open=slow_at, fast_at_open=fast_at, slow_shut=slow_shut, clear_min=clear_min,
                 wind=dict(speed=round(u10, 1), dir_ko=compass_ko(wd), guessed=guessed),
                 open=open_ids, shut=sorted(shut))

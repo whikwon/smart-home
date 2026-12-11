@@ -123,7 +123,7 @@
     --font-size-2xl: 1.75rem; /* lead 28px */
     --font-size-3xl: 2.5rem; /* display-lg 40px */
     --font-size-4xl: 2.125rem; /* large title 34px (between 2xl and 3xl, named for its role) */
-    --font-size-hero: 6rem; /* the temperature on the today screen (96px) */
+    --font-size-hero: 4.5rem; /* the temperature on the today screen, beside the map (72px) */
 
     /* Apple's ladder is 300 / 400 / 600: no 500, headlines at 600 not 700 */
     --font-weight-light: 200;
@@ -156,6 +156,9 @@
     /* ---- motion ---- */
     --duration-fast: 120ms;
     --duration-normal: 200ms;
+    --duration-chev: 1.5s; /* today's plan: one chevron after another lights up */
+    --chev-rest: 0.2;
+    --duration-pulse: 2.4s; /* today's map: the ring around the home's dot */
     --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
     /* ---- layout ---- */
@@ -230,6 +233,44 @@
     --blur-glass: blur(22px) saturate(140%);
     --shadow-glass-inset: inset 0 0 0 1px var(--glass-line);
     --z-behind: -1;
+
+    /* today map: fine dust grades (PM2.5 ≤35 green, ≤50 orange, ≤75 red, above black; good = no specks) */
+    --label-halo: 0.8; /* drawing units: room names over the airflow chevrons */
+    --glow-top: 0.22; /* the 24-hour sheet: the recommended hour, a light column fading down */
+
+    /* airflow view: share of a room's air changed, warm (old) → blue (fresh), like the fine-dust steps */
+    --mix-0: #ff9a6b;
+    --mix-1: #ffc46b;
+    --mix-2: #e9d98a;
+    --mix-3: #8fd0c8;
+    --mix-4: #5cb8ff;
+    --mix-strength: 0.62;
+    --window-open-stroke: 2.8; /* airflow view: an open window, drawing units */
+    --dust-good: #5cc4ff;
+    --dust-ok: #2fd47a;
+    --dust-bad: #ff9a2e;
+    --dust-vbad: #ff3b30;
+    --dust-worst: #000;
+    --chart-line: 2;
+    --effect-good: var(--dust-ok); /* "이번 겨울" rows: ▲ what the household gains */
+    --effect-cost: var(--temp-warm); /* ▼ what it costs */
+    --temp-warm: #ffb36b;
+    --temp-cool: #8fb8ff;
+    --opacity-dim: 0.7; /* the window card: "now" beside the lit recommended hour */
+    --shadow-best: inset 0 0 0 1px rgb(255 210 122 / 60%);
+    --cloud: rgb(255 255 255 / 80%);
+    --cloud-shade: rgb(255 255 255 / 40%);
+    --cloud-sway-from: -14px;
+    --cloud-sway-to: 14px;
+    --duration-cloud: 24s;
+    --fall-distance: 40px;
+    --rain-stroke: 1;
+    --z-map: 1; /* today hero: map and words over the fade */
+    --hero-map-height: 15rem;
+    --hero-map-width: 8rem; /* the left column of the hero, less its inset */
+    --regions-map-height: 26rem; /* the map sheet's South Korea */
+    --regions-label: 6px; /* map units: about 12px on screen at that height */
+    --regions-dot-ring: 0.8;
     --level-good: #9fe3ff;
     --level-ok: rgb(255 255 255 / 55%);
     --level-bad: #ffb4a8;
