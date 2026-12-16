@@ -122,19 +122,19 @@ def learn_topic(request: Request, slug: str):
 
 
 def era_hint(built: str, era: str = UNKNOWN) -> str:
-    """One line under the completion-year field: which insulation rules the calculation will use."""
+    """One line under the completion-year field, only when it matters to the person: an old building the rules
+    don't cover, or a year close to a rule change. How the year becomes an insulation rule lives in "왜 묻나요"."""
     if era:
-        return f"승인 시기를 골랐어요: '{era_label(era)}' 기준으로 계산해요."
+        return f"승인 시기 '{era_label(era)}'로 계산해요."
     d = parse_built(built) if built else None
     if d is None:
-        return "준공 연도에서 약 3년을 빼서 단열 기준(사업계획승인 시기)을 정해요."
+        return ""
     e = era_from_built(d)
-    text = f"승인은 {e['approval_year']}년쯤 → '{era_label(e['era'])}' 기준으로 계산해요."
     if e["pre_1987"]:
-        text += " 1987년 이전 기준은 아직 계산하지 않아서, 실제보다 적게 나올 수 있어요."
-    elif e["edge"]:
-        text += " 기준이 바뀐 시점과 가까워요. 승인 시기를 알면 '알면 더 정확해요'에서 고르세요."
-    return text
+        return "1987년 이전 건물은 아직 정확히 계산하지 못해서, 실제보다 적게 나올 수 있어요."
+    if e["edge"]:
+        return "단열 기준이 바뀐 해와 가까워요. 승인 시기를 알면 나중에 '알면 더 정확해요'에서 골라 주세요."
+    return ""
 
 
 def _start_page(request: Request, values: dict, error: str = "", query: str = "", results=None,

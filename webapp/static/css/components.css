@@ -456,8 +456,11 @@
     transition: border-color var(--duration-fast) var(--ease-standard);
   }
 
-  .choice:hover {
-    border-color: var(--color-accent);
+  /* touch screens keep :hover on the last tapped spot, which looked like a second pick: mouse only */
+  @media (hover: hover) {
+    .choice:hover {
+      border-color: var(--color-accent);
+    }
   }
 
   .choice__input {
@@ -471,21 +474,27 @@
 
   .choice__note {
     color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
+    font-size: var(--font-size-sm);
   }
 
+  /* a chosen answer reads at a glance: brighter, a white edge and a check */
   .choice:has(.choice__input:checked) {
-    border-color: var(--color-accent);
-    background: var(--color-surface);
-    box-shadow: var(--selected-ring);
+    border-color: var(--on-sky);
+    background: var(--chosen);
+    box-shadow: var(--chosen-ring);
+  }
+
+  .choice:has(.choice__input:checked)::after {
+    content: "✓";
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-3);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-bold);
   }
 
   .choice:has(.choice__input:focus-visible) {
     box-shadow: var(--focus-ring);
-  }
-
-  .choice--unknown {
-    border-style: dashed;
   }
 
   .chip--required {
@@ -528,7 +537,8 @@
   .field__toggle {
     width: fit-content;
     cursor: pointer;
-    color: var(--color-accent);
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
   }
 
   .field__more > p {
@@ -645,6 +655,49 @@
     counter-reset: step;
   }
 
+  .qcount {
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+  }
+
+  /* one thin bar for the questions: how far through the current part */
+  .qbar {
+    height: var(--space-1);
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background: var(--glass-hover);
+  }
+
+  .qbar__fill {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--on-sky);
+    transition: width var(--duration-normal) var(--ease-standard);
+  }
+
+  /* one bar and one count ("필수 2 / 4", "난방 습관 3 / 6") instead of a second row of step bars */
+  [data-stepper] > .stepper {
+    display: none;
+  }
+
+  /* 동·호 waits until a complex is picked (its stack display would otherwise beat [hidden]) */
+  .unit__summary {
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    cursor: pointer;
+  }
+
+  .unit[open] > .unit__summary {
+    margin-bottom: var(--space-3);
+  }
+
+  .unit[hidden],
+  .page-head[hidden] {
+    display: none;
+  }
+
   .stepper__item {
     flex: 1;
     padding-top: var(--space-3);
@@ -709,6 +762,19 @@
 
   .callout__title {
     font-weight: var(--font-weight-bold);
+  }
+
+  /* how this home differs from the calculated shape: one quiet line, details on tap */
+  .fitnote {
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md);
+    background: var(--glass);
+    font-size: var(--font-size-sm);
+  }
+
+  .fitnote__summary {
+    color: var(--color-text);
+    cursor: pointer;
   }
 
   .fit-notes {
@@ -1135,6 +1201,7 @@
 
   [data-page][hidden],
   .cta-bar[hidden],
+  .wizard-bar[hidden],
   .wizard-bar [hidden] {
     display: none;
   }
@@ -1150,24 +1217,85 @@
     font-size: var(--font-size-2xl);
   }
 
-  /* Pinned to the screen bottom even when a question is short; the page keeps room for it. */
+  /* Pinned to the screen bottom, floating on the sky: a round back button and one wide 다음, a quiet
+     "결과 보기" link under them. No band: the sky fades in behind so the content scrolls away under it. */
   .wizard-bar {
     position: fixed;
     right: 0;
     bottom: 0;
     left: 0;
-    flex-wrap: nowrap;
+    z-index: var(--z-sticky);
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-areas:
+      "back main"
+      "link link";
+    align-items: center;
+    gap: var(--space-3) var(--space-3);
     max-width: var(--content-narrow);
     margin-inline: auto;
+    padding: var(--space-6) var(--space-5) calc(var(--space-4) + env(safe-area-inset-bottom));
+    background: linear-gradient(to bottom, transparent, var(--sky-bottom) 45%);
   }
 
+  .wizard-bar__back {
+    display: grid;
+    grid-area: back;
+    place-items: center;
+    width: var(--control-height);
+    height: var(--control-height);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--glass-strong);
+    color: var(--on-sky);
+    cursor: pointer;
+    backdrop-filter: var(--blur-glass);
+  }
+
+  .wizard-bar__back svg {
+    width: var(--space-6);
+    height: var(--space-6);
+    fill: none;
+    stroke: currentcolor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2.2;
+  }
+
+  .wizard-bar__next,
+  .wizard-bar__submit.button--primary {
+    grid-area: main;
+    min-height: var(--control-height);
+  }
+
+  /* no back button on the first question: 다음 takes the whole row */
+  .wizard-bar:has(> .wizard-bar__back[hidden]) .wizard-bar__next,
+  .wizard-bar:has(> .wizard-bar__back[hidden]) .wizard-bar__submit.button--primary {
+    grid-column: 1 / -1;
+  }
+
+  .wizard-bar__submit:not(.button--primary) {
+    grid-area: link;
+    justify-self: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-text);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    text-decoration: underline;
+    text-underline-offset: var(--space-1);
+    cursor: pointer;
+  }
+
+  /* the questions are a focused flow: no footer link, and room at the end for the pinned bar */
   :root:has(.wizard--paged) .site-footer {
-    padding-bottom: calc(var(--space-9) * 1.5);
+    display: none;
   }
 
-  .wizard-bar__submit,
-  .wizard-bar__next {
-    flex: 1;
+  .wizard--paged {
+    padding-bottom: calc(var(--space-9) * 2);
   }
 
   /* ---- app shell: bottom tab bar on phones (header nav on wider screens) ---- */
@@ -1181,18 +1309,21 @@
       display: none;
     }
 
+    /* a floating glass pill, inset from the edges; the current tab sits in a lighter pill of its own */
     .tabbar {
       position: fixed;
-      right: 0;
-      bottom: 0;
-      left: 0;
+      right: var(--space-5);
+      bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
+      left: var(--space-5);
       z-index: var(--z-sticky);
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      padding-bottom: env(safe-area-inset-bottom);
-      border-top: var(--border-width) solid var(--color-hairline);
-      background: var(--color-frost);
-      backdrop-filter: var(--blur-frost);
+      padding: var(--space-2);
+      border: var(--border-width) solid var(--bar-line);
+      border-radius: var(--radius-pill);
+      background: var(--bar-glass);
+      box-shadow: var(--bar-shadow);
+      backdrop-filter: var(--bar-blur);
     }
 
     .tabbar__item {
@@ -1202,15 +1333,18 @@
       justify-content: center;
       gap: var(--space-1);
       min-height: var(--tabbar-height);
-      color: var(--color-text-muted);
+      border-radius: var(--radius-pill);
+      color: var(--on-sky-muted);
       font-size: var(--font-size-xs);
       font-weight: var(--font-weight-medium);
       text-decoration: none;
       letter-spacing: normal;
+      transition: background var(--duration-fast) var(--ease-standard);
     }
 
     .tabbar__item[aria-current="page"] {
-      color: var(--color-accent);
+      background: var(--bar-active);
+      color: var(--on-sky);
       font-weight: var(--font-weight-bold);
     }
 
@@ -1224,13 +1358,13 @@
       stroke-width: 1.75;
     }
 
-    /* Room for the bar under the footer, and pinned action bars sit just above it. */
+    /* Room for the floating bar under the content, and pinned action bars sit just above it. */
     :root:has(.tabbar) body {
-      padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom));
+      padding-bottom: calc(var(--tabbar-height) + var(--space-8) + env(safe-area-inset-bottom));
     }
 
     :root:has(.tabbar) .cta-bar {
-      bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom));
+      bottom: calc(var(--tabbar-height) + var(--space-6) + env(safe-area-inset-bottom));
       padding-bottom: var(--space-3);
     }
   }
@@ -2595,21 +2729,6 @@
     padding: var(--space-3) 0 var(--space-4);
     background: linear-gradient(transparent, var(--sheet) 30%);
     text-align: center;
-  }
-
-  /* in the sheet a choice reads as chosen at a glance: brighter, a white edge and a check */
-  .plan__form .choice:has(.choice__input:checked) {
-    border-color: var(--on-sky);
-    background: var(--glass-strong);
-  }
-
-  .plan__form .choice:has(.choice__input:checked)::after {
-    content: "✓";
-    position: absolute;
-    top: var(--space-2);
-    right: var(--space-3);
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-bold);
   }
 
   .plan__sheet-title {
