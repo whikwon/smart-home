@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="ko">
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"
+  />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#f3f5f0" />
+  <title>공기 일지</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #f3f5f0;
+      color: #173834;
+      margin: 0 auto;
+      padding: 28px 16px 60px;
+      max-width: 620px;
+      font:
+        15px/1.5 -apple-system,
+        BlinkMacSystemFont,
+        sans-serif;
+      word-break: keep-all;
+    }
+    header,
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 27px;
+      letter-spacing: -1px;
+    }
+    h2 {
+      font-size: 18px;
+    }
+    small,
+    summary {
+      color: #59716d;
+      font-size: 13px;
+    }
+    section,
+    article {
+      padding: 17px;
+      background: white;
+      border-radius: 20px;
+      margin-top: 14px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px;
+    }
+    article {
+      color: white;
+      background: #09675f;
+      padding: 15px;
+      overflow-wrap: anywhere;
+    }
+    article + article {
+      background: #414f94;
+    }
+    article small {
+      color: #fff;
+      opacity: 0.84;
+    }
+    strong {
+      font-size: 29px;
+      letter-spacing: -1px;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      font-size: 16px;
+      color: inherit;
+      min-width: 0;
+      max-width: 100%;
+      border: 1px solid #dee6e0;
+      background: white;
+      border-radius: 12px;
+      padding: 10px;
+      min-height: 44px;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      touch-action: manipulation;
+    }
+    button:active,
+    .active {
+      background: #153d38 !important;
+      color: white !important;
+    }
+    button:disabled {
+      opacity: 0.5;
+    }
+    article button,
+    .link {
+      background: none;
+      border: none;
+      padding: 0;
+      font-size: 14px;
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+    article button {
+      min-height: 32px;
+    }
+    #actions {
+      margin: 12px 0;
+    }
+    #actions button {
+      background: #edf6f2;
+      border: 0;
+      padding: 14px 4px;
+    }
+    #actions button:nth-child(even) {
+      background: #f3f5f4;
+    }
+    summary {
+      padding: 8px 0;
+      cursor: pointer;
+    }
+    input {
+      display: block;
+      width: 100%;
+      margin: 6px 0;
+    }
+    #status:empty,
+    #warn:empty {
+      display: none;
+    }
+    #status,
+    #warn {
+      margin-top: 10px;
+      color: #954516;
+      font-size: 14px;
+    }
+    #status {
+      position: sticky;
+      top: 6px;
+      background: #fff3db;
+      padding: 10px;
+      border-radius: 12px;
+      z-index: 1;
+    }
+    #metrics {
+      display: flex;
+      gap: 4px;
+      overflow: auto;
+      margin: 12px 0;
+    }
+    #metrics button {
+      font-size: 13px;
+      white-space: nowrap;
+      padding: 7px;
+      flex: 1;
+    }
+    canvas {
+      width: 100%;
+      height: 175px;
+      display: block;
+    }
+    #history button {
+      width: 100%;
+      text-align: left;
+      margin-top: 8px;
+      overflow-wrap: anywhere;
+    }
+    #history small {
+      display: block;
+      font-weight: 400;
+    }
+    .active small {
+      color: inherit;
+    }
+    #impact {
+      overflow-wrap: anywhere;
+    }
+    #impact p {
+      margin: 8px 0;
+    }
+    #place {
+      width: 48%;
+    }
+    footer {
+      text-align: center;
+      margin-top: 16px;
+    }
+    #outRows > div {
+      border-top: 1px solid #e7edea;
+      padding: 10px 0;
+    }
+    #outRows > div:first-child {
+      border: 0;
+    }
+    #outRows b {
+      font-size: 14px;
+    }
+    #outRows p {
+      font-size: 15px;
+      margin-top: 4px;
+    }
+    #outStatus {
+      display: block;
+      line-height: 1.65;
+    }
+  </style>
+  <header>
+    <div>
+      <small>AIR LAB　/　ONE × 2</small>
+      <h1>공기 일지</h1>
+    </div>
+    <button id="refresh">새로고침</button>
+  </header>
+  <div id="status" role="status">서버 연결 중…</div>
+  <div class="grid" id="sensors"></div>
+  <div id="warn"></div>
+  <div><small id="sync"></small></div>
+  <details>
+    <summary>Mac이 꺼져 있을 때 기록하기</summary>
+    <p>
+      iPhone에서 <a href="iphone.shortcut" download>공기 기록 단축어 받기</a>를
+      누른 뒤 파일 앱에서 열어 추가하세요. 단축어를 홈 화면에 추가하면 Mac
+      없이도 행동을 기록할 수 있습니다.
+    </p>
+    <small
+      >같은 Apple 계정의 iCloud Drive에 저장됩니다. Mac이 켜지고 파일이
+      동기화되면 아래 기록 내역에 나타납니다.</small
+    >
+  </details>
+  <section>
+    <div class="row">
+      <h2>행동 기록</h2>
+      <input
+        id="place"
+        placeholder="장소 (예: 거실)"
+        maxlength="40"
+        aria-label="장소"
+      />
+    </div>
+    <small>버튼을 누르면 바로 기록됩니다.</small>
+    <div id="actions" class="grid"></div>
+    <details id="extra">
+      <summary>시간 변경 · 메모 · 다른 행동</summary>
+      <label
+        >행동한 시각 (한국 시간, 비우면 지금)<input
+          id="when"
+          type="datetime-local"
+      /></label>
+      <input
+        id="note"
+        placeholder="메모 (예: 2명, 창문 절반)"
+        maxlength="200"
+      />
+      <div class="row">
+        <input id="custom" placeholder="다른 행동 입력" maxlength="60" /><button
+          id="save"
+          style="flex: none"
+        >
+          저장
+        </button>
+      </div>
+      <p>
+        직접 가져오려면 파일 앱 → iCloud Drive → 단축어 → AirLab-events.txt를
+        선택하세요. 이미 가져온 기록은 건너뜁니다.
+      </p>
+      <input
+        type="file"
+        id="inbox"
+        accept=".txt,text/plain"
+        aria-label="기록 파일 가져오기"
+      />
+    </details>
+  </section>
+  <section id="analysis">
+    <div class="row">
+      <h2 id="title">최근 90분</h2>
+      <button class="link" id="live">현재로 ↗</button>
+    </div>
+    <div id="metrics"></div>
+    <div id="legend" class="row"></div>
+    <canvas aria-label="두 센서의 측정 추이"></canvas>
+    <div id="impact"></div>
+  </section>
+  <section id="outside">
+    <h2 id="outTitle">태전동 주변 외부 환경</h2>
+    <div id="outRows"></div>
+    <small id="outStatus"></small>
+  </section>
+  <section>
+    <div class="row">
+      <h2>기록 내역</h2>
+      <small>선택하면 전후 비교</small>
+    </div>
+    <div id="history"></div>
+  </section>
+  <footer><small>한국 시간 기준 · 센서 이름을 눌러 변경</small></footer>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const metrics = {
+      co2: ["CO₂", "ppm"],
+      pm: ["PM2.5", "µg/m³"],
+      temp: ["온도", "°C"],
+      rh: ["습도", "%"],
+      voc: ["VOC", "지수"],
+      nox: ["NOx", "지수"],
+    };
+    const colors = ["#09675f", "#414f94"];
+    let state,
+      eid = 0,
+      metric = "co2",
+      pending = false,
+      seq = 0,
+      limit = 20;
+    const time = (t) =>
+      new Date(t * 1000).toLocaleTimeString("ko-KR", {
+        hourCycle: "h23",
+        timeZone: "Asia/Seoul",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    const stamp = (t) =>
+      new Date(t * 1000).toLocaleDateString("ko-KR", {
+        timeZone: "Asia/Seoul",
+      }) +
+      " " +
+      time(t);
+    const fmt = (v) => (v == null ? "—" : String(Math.round(v * 10) / 10));
+    function add(parent, tag, text, fn) {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      if (fn) el.onclick = fn;
+      parent.append(el);
+      return el;
+    }
+    async function api(path, method = "GET", data) {
+      const res = await fetch(path, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok)
+        throw Error(
+          res.status === 422
+            ? "시각과 입력값을 확인해 주세요."
+            : "서버 오류 " + res.status,
+        );
+      return res.json();
+    }
+    $("inbox").onchange = async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try {
+        if (f.name !== "AirLab-events.txt")
+          throw Error("AirLab-events.txt를 선택하세요.");
+        const result = await api("import", "POST", await f.text());
+        await load();
+        alert(
+          "새 기록 " + result.added + "건 · 형식 확인 " + result.invalid + "건",
+        );
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        e.target.value = "";
+      }
+    };
+    async function load() {
+      const n = ++seq;
+      try {
+        const s = await api("state?eid=" + eid);
+        if (n !== seq) return;
+        state = s;
+        eid = s.selected?.id || 0;
+        $("status").textContent = "";
+        render();
+      } catch (e) {
+        if (n === seq)
+          $("status").textContent = "갱신 실패 · Mac과 Wi-Fi를 확인해 주세요.";
+      }
+    }
+    async function change(path, method, data) {
+      if (pending) return;
+      pending = true;
+      try {
+        const result = await api(path, method, data);
+        if (method === "POST") {
+          eid = result;
+          $("note").value = $("when").value = $("custom").value = "";
+          $("extra").open = false;
+        } else if (method === "DELETE") eid = 0;
+        await load();
+        if (method === "POST" && state?.selected?.id === eid)
+          $("status").textContent =
+            "저장됨 · " + data.action + " · " + time(state.selected.t);
+      } catch (e) {
+        alert("저장 여부를 확인해 주세요. " + e.message);
+      } finally {
+        pending = false;
+      }
+    }
+    function logEvent(action) {
+      if (!action) return $("custom").focus();
+      const t = $("when").value
+        ? Math.floor(new Date($("when").value + "+09:00").getTime() / 1000)
+        : null;
+      change("event", "POST", {
+        action,
+        place: $("place").value.trim(),
+        note: $("note").value.trim(),
+        t,
+      });
+    }
+    for (const action of [
+      "창문 열기",
+      "창문 닫기",
+      "환기 켜기",
+      "환기 끄기",
+      "청정기 켜기",
+      "청정기 끄기",
+    ])
+      add($("actions"), "button", action, () => logEvent(action));
+    $("save").onclick = () => logEvent($("custom").value.trim());
+    $("refresh").onclick = load;
+    $("live").onclick = () => {
+      eid = 0;
+      load();
+    };
+    for (const [key, [name]] of Object.entries(metrics))
+      add($("metrics"), "button", name, () => {
+        metric = key;
+        if (state) render();
+      }).dataset.key = key;
+    const label = (e) => [e.place, e.action].filter(Boolean).join(" · ");
+    function renderOutside() {
+      const { opo, gwangju, air, solar, absolute } = state.outdoor || {};
+      const host = $("outRows");
+      host.replaceChildren();
+      $("outTitle").textContent = state.selected
+        ? "행동 당시 · 태전동 주변"
+        : "태전동 주변 외부 환경";
+      function item(name, r, lines) {
+        const box = add(host, "div", "");
+        const heading = add(box, "div", "");
+        heading.className = "row";
+        add(heading, "b", name);
+        add(heading, "small", r ? time(r.t) + " KST" : "자료 없음");
+        if (r) for (const line of lines) add(box, "p", line);
+      }
+      const weather = (name, r, humidity) => {
+        const lines = [];
+        if (r) {
+          lines.push(
+            fmt(r.temp) +
+              "°C · " +
+              (r.direction10 || "—") +
+              " " +
+              fmt(r.wind10) +
+              " m/s (10분 평균)",
+          );
+          if (r.rh != null)
+            lines.push(
+              "습도 " +
+                fmt(r.rh) +
+                "%" +
+                (humidity ? " · 절대습도 " + fmt(absolute) + " g/m³" : ""),
+            );
+          if (r === opo) lines.push("최근 1시간 강수 " + fmt(r.rain1h) + " mm");
+        }
+        item(name, r, lines);
+      };
+      weather("오포 · 기상청", opo, true);
+      weather("경기광주 · 기상청", gwangju, opo?.rh == null);
+      item("오포1동 · 에어코리아", air, [
+        "PM2.5 " + fmt(air?.pm25) + " · PM10 " + fmt(air?.pm10) + " µg/m³",
+      ]);
+      item("Open-Meteo · 모델 추정", solar, [
+        "일사량 " + fmt(solar?.ghi) + " W/m² · 운량 " + fmt(solar?.cloud) + "%",
+      ]);
+      const msg = state.status?.outdoor;
+      $("outStatus").textContent =
+        "기준 시각 이전의 최근 자료입니다. 관측소 바람은 집 창가와 다를 수 있습니다." +
+        (msg && msg !== "정상" ? " " + msg : "");
+    }
+    function render() {
+      renderOutside();
+      const { devices, events, selected: s, now } = state;
+      for (const id of ["sensors", "legend", "impact", "history"])
+        $(id).replaceChildren();
+      for (const b of $("metrics").children)
+        b.classList.toggle("active", b.dataset.key === metric);
+      $("title").textContent = s ? "행동 전후 90분" : "최근 90분";
+      $("live").hidden = !s;
+      Object.entries(devices).forEach(([id, d], i) => {
+        const a = add($("sensors"), "article", ""),
+          r = d.last;
+        add(a, "button", d.name + " ✎", () => {
+          const name = prompt(id + " 센서 이름 (최대 24자)", d.name);
+          if (name !== null) change("name/" + id, "PUT", { name });
+        });
+        const line = add(a, "div", "");
+        add(line, "strong", fmt(r?.co2));
+        add(line, "small", " ppm");
+        add(a, "div", fmt(r?.temp) + "°C · " + fmt(r?.rh) + "%");
+        add(
+          a,
+          "small",
+          r
+            ? now - r.t > 900
+              ? "마지막 · " + stamp(r.t)
+              : "측정 " + time(r.t)
+            : "연결 대기",
+        );
+        add($("legend"), "small", "● " + d.name).style.color = colors[i];
+      });
+      $("sync").textContent = [state.status?.cloud, state.status?.phone]
+        .filter(Boolean)
+        .join(" · ");
+      $("warn").textContent = Object.values(devices)
+        .filter((d) => d.error)
+        .map((d) => d.name + " · " + d.error)
+        .join(" / ");
+      draw();
+      const panel = $("impact");
+      if (s) {
+        add(panel, "b", label(s));
+        add(panel, "div", stamp(s.t) + " " + s.note);
+        add(
+          panel,
+          "small",
+          "직전 10분 평균 → 10~20분 뒤 평균 · 각 구간 7개 이상 필요",
+        );
+        for (const d of Object.values(devices)) {
+          const avg = (a, b) => {
+            const rows = d.rows.filter(
+              (r) => r.t >= s.t + a && r.t < s.t + b && r[metric] != null,
+            );
+            return rows.length >= 7
+              ? rows.reduce((v, r) => v + r[metric], 0) / rows.length
+              : null;
+          };
+          const before = avg(-600, 0),
+            after = now >= s.t + 1200 ? avg(600, 1200) : null;
+          const delta =
+            after == null || before == null
+              ? ""
+              : " (" +
+                (after > before ? "+" : "") +
+                fmt(after - before) +
+                " " +
+                (metric === "rh" ? "%p" : metrics[metric][1]) +
+                ")";
+          add(
+            panel,
+            "p",
+            d.name + "　" + fmt(before) + " → " + fmt(after) + delta,
+          );
+        }
+        add(
+          panel,
+          "small",
+          now < s.t + 1200
+            ? time(s.t + 1200) + " 이후 비교 가능 · — 표시는 자료 부족"
+            : "— 표시는 자료 부족",
+        );
+        if (
+          events.some(
+            (e) => e.id !== eid && e.t >= s.t - 600 && e.t < s.t + 1200,
+          )
+        )
+          add(panel, "p", "이 구간에 다른 행동도 기록됐습니다.");
+        add(panel, "div", "");
+        add(panel, "button", "이 기록 삭제", () => {
+          if (confirm(label(s) + " 기록을 삭제할까요?"))
+            change("event/" + s.id, "DELETE");
+        });
+      }
+      if (!events.length) add($("history"), "small", "아직 기록이 없습니다.");
+      for (const e of events.slice(0, limit)) {
+        const b = add($("history"), "button", label(e), async () => {
+          eid = e.id;
+          await load();
+          $("analysis").scrollIntoView();
+        });
+        add(b, "small", stamp(e.t) + " " + e.note);
+        b.classList.toggle("active", eid === e.id);
+      }
+      if (limit < events.length)
+        add($("history"), "button", "더 보기", () => {
+          limit += 20;
+          render();
+        });
+    }
+    function draw() {
+      if (!state) return;
+      const { devices, start, end, events } = state,
+        c = document.querySelector("canvas"),
+        w = c.clientWidth,
+        ctx = c.getContext("2d");
+      c.width = w * 2;
+      c.height = 350;
+      ctx.scale(2, 2);
+      ctx.font = "11px sans-serif";
+      const rows = Object.values(devices).map((d) =>
+        d.rows.filter((r) => r[metric] != null),
+      );
+      const v = rows.flat().map((r) => r[metric]),
+        lo = v.length ? Math.min(...v) : 0,
+        hi = Math.max(lo + 1, ...v);
+      const x = (t) => 40 + ((w - 60) * (t - start)) / (end - start),
+        y = (n) => 135 - (105 * (n - lo)) / (hi - lo);
+      ctx.fillStyle = "#57716d";
+      ctx.fillText(metrics[metric][1], 0, 14);
+      for (let j = 0; j < 3; j++) {
+        const n = lo + ((hi - lo) * j) / 2;
+        if (v.length) ctx.fillText(fmt(n), 0, y(n) + 4);
+        ctx.fillStyle = "#e6ece8";
+        ctx.fillRect(40, y(n), w - 60, 1);
+        ctx.fillStyle = "#57716d";
+      }
+      for (let t = start; t <= end; t += 1800)
+        ctx.fillText(time(t), x(t) - 15, 158);
+      for (const e of events.filter((e) => e.t >= start && e.t <= end)) {
+        ctx.fillStyle = e.id === eid ? "#d36324" : "#c3aa8c";
+        ctx.fillRect(x(e.t), 20, 2, 119);
+        if (e.id === eid) ctx.fillText("행동", x(e.t) - 9, 14);
+      }
+      if (!v.length) {
+        ctx.fillStyle = "#526763";
+        ctx.fillText("이 구간에 측정값이 없습니다.", w / 2 - 60, 61);
+      }
+      rows.forEach((rs, i) => {
+        ctx.strokeStyle = ctx.fillStyle = colors[i];
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        let prev = 0;
+        for (const r of rs) {
+          const a = x(r.t),
+            b = y(r[metric]);
+          if (r.t - prev > 95) ctx.moveTo(a, b);
+          else ctx.lineTo(a, b);
+          ctx.fillRect(a - 1.5, b - 1.5, 3, 3);
+          prev = r.t;
+        }
+        ctx.stroke();
+      });
+    }
+    window.onresize = draw;
+    document.onvisibilitychange = () => {
+      if (!document.hidden) load();
+    };
+    setInterval(() => {
+      if (!document.hidden) load();
+    }, 30000);
+    load();
+  </script>
+</html>
