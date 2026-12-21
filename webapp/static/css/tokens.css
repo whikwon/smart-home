@@ -154,6 +154,14 @@
     --color-backdrop: rgb(0 0 0 / 40%);
 
     /* ---- motion ---- */
+
+    /* the floating tab bar: a glass pill over the page */
+    --bar-glass: rgb(255 255 255 / 14%);
+    --bar-line: rgb(255 255 255 / 24%);
+    --bar-active: rgb(255 255 255 / 20%);
+    --bar-blur: blur(24px) saturate(180%);
+    --bar-shadow: 0 8px 28px rgb(0 0 0 / 22%);
+    --control-height: 3.25rem; /* the question bar: round back button and the wide 다음 */
     --duration-fast: 120ms;
     --duration-normal: 200ms;
     --duration-chev: 1.5s; /* today's plan: one chevron after another lights up */
@@ -222,6 +230,8 @@
     --sky: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 45%, var(--sky-bottom) 100%);
     --glass: rgb(16 40 92 / 22%);
     --glass-strong: rgb(16 40 92 / 34%);
+    --chosen: rgb(255 255 255 / 24%); /* a picked answer: clearly lighter than the others */
+    --chosen-ring: inset 0 0 0 2px var(--on-sky);
     --glass-line: rgb(255 255 255 / 18%);
     --glass-hover: rgb(255 255 255 / 12%);
     --on-sky: #fff;

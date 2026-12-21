@@ -6,7 +6,7 @@
     <legend class="field__legend">
       {{ q.title }}
       {% if q.essential %}<span class="chip chip--required chip--plain">필수</span>{% endif %}
-      {% if q.priority %}<span class="chip chip--assumption">답하면 범위가 좁아져요</span>{% endif %}
+      
     </legend>
     {% if q.hint %}<p class="field__hint">{{ q.hint }}</p>{% endif %}
     {% if q.widget == "year" %}
@@ -28,8 +28,8 @@
         {% endfor %}
         {% if not q.required %}
           <label class="choice choice--unknown">
-            <input class="choice__input" type="radio" name="{{ q.key }}" value=""
-              {% if values[q.key] == "" %}checked{% endif %} />
+            {# not pre-ticked: "모름" is what an unanswered question means anyway, and a tick would look like an answer #}
+            <input class="choice__input" type="radio" name="{{ q.key }}" value="" />
             <span class="choice__label">{{ q.unknown_label }}</span>
 
           </label>
@@ -62,7 +62,8 @@
       <ol class="stepper">
         {% for key, title, _desc, _qs in steps %}<li class="stepper__item" data-step-label="{{ key }}">{{ title }}</li>{% endfor %}
       </ol>
-      <p class="small muted" aria-live="polite" data-count></p>
+      <div class="qbar" aria-hidden="true"><i class="qbar__fill" data-progress></i></div>
+      <p class="qcount" aria-live="polite" data-count></p>
     </div>
 
     <form class="stack stack--loose" method="post" action="/runs" data-wizard>
@@ -90,18 +91,21 @@
                   {% include "partials/finder.html" %}
                 </div>
                 {# 동·호 → the home questions from the building registry (webapp/registry.py). Not stored. #}
-                <div class="unit stack stack--tight" data-unit {% if not picked %}hidden{% endif %}>
-                  <p class="field__hint">동·호를 적으면 면적, 층, 준공 연도를 건축물대장에서 채워요. 동·호는 저장하지 않아요.</p>
-                  <div class="field__row">
-                    <input class="field__input" type="text" name="dong" value="{{ unit.dong if unit else '' }}"
-                      placeholder="동 (예: 201)" autocomplete="off" aria-label="동" data-unit-dong />
-                    <input class="field__input" type="text" name="ho" value="{{ unit.ho if unit else '' }}"
-                      inputmode="numeric" placeholder="호 (예: 1202)" autocomplete="off" aria-label="호" data-unit-ho />
-                    <button class="button" type="submit" formaction="/start#q-built" formmethod="get" formnovalidate
-                      data-unit-go>채우기</button>
+                <details class="unit" data-unit {% if not picked %}hidden{% endif %}{% if unit %} open{% endif %}>
+                  <summary class="unit__summary">동·호로 면적·층 자동 채우기 <span class="muted">· 선택</span></summary>
+                  <div class="stack stack--tight">
+                    <div class="field__row">
+                      <input class="field__input" type="text" name="dong" value="{{ unit.dong if unit else '' }}"
+                        placeholder="동 (예: 201)" autocomplete="off" aria-label="동" data-unit-dong />
+                      <input class="field__input" type="text" name="ho" value="{{ unit.ho if unit else '' }}"
+                        inputmode="numeric" placeholder="호 (예: 1202)" autocomplete="off" aria-label="호" data-unit-ho />
+                      <button class="button" type="submit" formaction="/start#q-built" formmethod="get" formnovalidate
+                        data-unit-go>채우기</button>
+                    </div>
+                    <p class="field__hint">동·호는 저장하지 않아요.</p>
+                    <div data-unit-result aria-live="polite">{% include "partials/unit.html" %}</div>
                   </div>
-                  <div data-unit-result aria-live="polite">{% include "partials/unit.html" %}</div>
-                </div>
+                </details>
               </fieldset>
               {% for q in qs if q.widget == "year" %}{{ field(q, page=false) }}{% endfor %}
             </div>
@@ -110,10 +114,10 @@
             {# Paged mode only: after the required four, choose between the result and more questions. #}
             <section class="checkpoint" data-page="q-ready" data-checkpoint hidden aria-labelledby="ready-title">
               <h2 id="ready-title" class="checkpoint__title" tabindex="-1">필수 질문이 끝났어요</h2>
-              <p class="muted">지금 결과를 볼 수 있어요. 습관을 더 답하면 결과 범위가 좁아져요.</p>
+              <p class="muted">지금 결과를 볼 수 있어요. 생활 습관을 알려 주면 우리 집에 더 맞게 계산해요.</p>
               <div class="stack stack--tight">
                 <button class="button button--primary" type="submit">결과 보기</button>
-                <button class="button" type="button" data-next>더 답하고 범위 좁히기</button>
+                <button class="button" type="button" data-next>습관 더 알려주기 · 2–3분</button>
               </div>
             </section>
 
@@ -141,10 +145,13 @@
         </section>
       {% endfor %}
 
-      <div class="cta-bar wizard-bar" data-wizard-bar hidden>
-        <button class="button button--ghost" type="button" data-prev>이전</button>
-        <button class="button wizard-bar__submit" type="submit" data-submit>결과 보기</button>
+      {# one round back button, one wide 다음; leaving early is a quiet text link under them #}
+      <div class="wizard-bar" data-wizard-bar hidden>
+        <button class="wizard-bar__back" type="button" data-prev aria-label="이전">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" /></svg>
+        </button>
         <button class="button button--primary wizard-bar__next" type="button" data-next>다음</button>
+        <button class="wizard-bar__submit" type="submit" data-submit>여기까지 답하고 결과 보기</button>
       </div>
     </form>
   </div>

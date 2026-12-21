@@ -55,16 +55,16 @@ def fit_notes(a: dict, hall: str = "", template: str = "") -> list[str]:
         area = float(a["area_m2"])
         plan, inside = plan_of(area)
         if not inside or plan != a.get("area"):
-            notes.append(f"전용 {area:.1f}㎡예요. 계산은 {a.get('area') or plan}㎡ 표준평면으로 했어요.")
+            notes.append(f"전용 {area:.1f}㎡인데, {a.get('area') or plan}㎡ 집으로 계산했어요.")
     if a.get("era_from") == "built" and built and era_from_built(built)["pre_1987"]:
-        notes.append("1987년 이전 승인 단지예요. 그 전 단열 기준은 없어서 1987–2000년 기준으로 계산했어요.")
+        notes.append("1987년 이전 단지라 그 뒤 기준(1987–2000년)으로 계산했어요.")
     if template == "corridor" or (hall == "복도식" and not template):  # a drawn slab plan overrides the K-apt type
-        notes.append("복도식이에요. 계산은 계단식 평면이라 복도 쪽 벽과 창이 달라요.")
+        notes.append("복도식 아파트라 복도 쪽 벽과 창이 계산과 달라요.")
     if template == "tower_corner" or (a.get("shape") == "tower" and not template):
-        notes.append("탑상형이에요. 계산은 판상형 평면 기준이에요.")
+        notes.append("탑상형(타워형) 아파트라 모양이 계산과 달라요.")
     if a.get("facing", UNKNOWN) in OFF_SOUTH:
-        notes.append(f"거실 창이 {label_of('facing', a['facing'])}쪽이에요. 계산은 남향 기준이라 햇볕 효과가 달라요.")
+        notes.append(f"거실 창이 {label_of('facing', a['facing'])}쪽이라 햇볕 효과가 계산(남향)과 달라요.")
     bays = TEMPLATE_BAYS.get(template) or (int(a["bays"]) if not template and a.get("bays") in ("2", "3") else 0)
     if bays:
-        notes.append(f"앞쪽 방이 {bays - 1}개({bays}베이)예요. 계산은 4베이 평면 기준이에요.")
+        notes.append(f"거실 쪽 방이 {bays - 1}개라 계산(3개)과 달라요.")
     return notes
