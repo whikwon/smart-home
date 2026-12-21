@@ -22,15 +22,15 @@ VENT_REGULAR = 8 / 24  # "8 hours or more a day"
 # Magok measurement (docs/magok-occupancy-results.md): 2014 complexes, 411 units, 1,574 absent days; MG09 replicates
 AWAY_DAY = dict(median=-0.52, p5=-0.59, p95=-0.44)
 AWAY_NEXT_DAY = -0.09
-LABEL = {"measured": "실측", "model": "모델 추정(미검증)", "model+measured": "모델 추정, 실측과 방향 같음"}
+LABEL = {"measured": "계량 자료 관찰", "model": "모델 추정(미검증)"}
 
 
 def _pct(x: np.ndarray, keep: np.ndarray) -> dict:
-    x = x[keep]
+    x = x[keep & np.isfinite(x)]
     if x.size == 0:
-        return dict(median=float("nan"), p5=float("nan"), p95=float("nan"))
+        return dict(n=0, median=float("nan"), p5=float("nan"), p95=float("nan"))
     p5, p50, p95 = np.percentile(x, [5, 50, 95])
-    return dict(median=float(p50), p5=float(p5), p95=float(p95))
+    return dict(n=int(x.size), median=float(p50), p5=float(p5), p95=float(p95))
 
 
 def _season_hours(w: rc.Weather) -> np.ndarray:
@@ -110,7 +110,7 @@ def _compute(home, hh, n, seed, w) -> dict:
     every = s.season_kwh_m2(rc.simulate(env, home.position, pb, w, t_set_h=tsets[:2 * n])).reshape(2, n)
     # same home and household at the other positions of the line
     pos_tot = {}
-    for pos in ("mid", "top", "low_ground"):
+    for pos in rc.POSITIONS:
         if pos == home.position:
             pos_tot[pos] = tot["base"]
             continue
@@ -127,19 +127,18 @@ def _compute(home, hh, n, seed, w) -> dict:
     cards = {}
 
     # 1. away for a day or more: measured, not modelled
-    daily = np.median(base) / SEASON_DAYS
-    cards["away_days"] = dict(evidence=LABEL["measured"], effect=AWAY_DAY, next_day=AWAY_NEXT_DAY,
-                              kwh_m2_saved_per_day=-AWAY_DAY["median"] * daily)
+    cards["away_days"] = dict(evidence=LABEL["measured"], effect=AWAY_DAY, next_day=AWAY_NEXT_DAY)
 
     # 2. weekday daytime off / setback
-    cards["day_away"] = dict(evidence=LABEL["model+measured"], off=_pct(ch["day_off"], keep),
+    cards["day_away"] = dict(evidence=LABEL["model"], off=_pct(ch["day_off"], keep),
                              setback=_pct(ch["day_setback"], keep),
                              already=sum(h["mode"] != "continuous" for h in user) / n)
 
     # 3. setpoint -1 K, alone and whole building
-    every_ch = every[1] / every[0] - 1
+    mirror_ok = every[0] >= s.MIN_BASE
+    every_ch = every[1] / np.where(mirror_ok, every[0], np.nan) - 1
     cards["setpoint"] = dict(evidence=LABEL["model"], alone=_pct(ch["minus1"], keep),
-                             building=_pct(every_ch, np.ones(n, bool)),
+                             building=_pct(every_ch, mirror_ok),
                              living_room_t=s.summary(zt["base"][:, 0]),
                              living_room_t_after=s.summary(zt["minus1"][:, 0]))
 
@@ -155,12 +154,12 @@ def _compute(home, hh, n, seed, w) -> dict:
                                applicable=bool(rows_change.any()))
 
     # 5. ventilation habit: regular (8 h+) vs off
-    if r["mech_installed"]:
+    if home.has_ventilator:
         v = tot["vent_off"] / np.where(tot["vent_regular"] >= s.MIN_BASE, tot["vent_regular"], np.nan) - 1
         cards["ventilation"] = dict(evidence=LABEL["model"], applicable=True,
                                     regular_vs_off=_pct(v, np.isfinite(v)), current_vs_off=_pct(ch["vent_off"], keep))
     else:
-        cards["ventilation"] = dict(applicable=False, reason="2006년 이전 승인 단지라 세대 환기장치 의무가 없었다")
+        cards["ventilation"] = dict(applicable=False, reason="세대 환기장치가 없는 조건이에요")
 
     # 6. windows
     if v11:  # model-spec-v1.1 §10.2: from the household's state ("모름" -> original, the card's premise) to "full"
@@ -169,9 +168,10 @@ def _compute(home, hh, n, seed, w) -> dict:
         open_ = start in ("original", "unknown") or (start == "balcony" and not home.extended)
         if r_era["u_win_replaced"] != r_era["u_win_dir"] and open_:
             frm = tot.get("window_from", base)
-            eff = tot["window"] / np.where(keep, frm, np.nan) - 1
+            window_ok = frm >= s.MIN_BASE
+            eff = tot["window"] / np.where(window_ok, frm, np.nan) - 1
             cards["windows"] = dict(evidence=LABEL["model"] + (", 비확장은 근사" if not home.extended else ""),
-                                    applicable=True, effect=_pct(eff, keep), start=start)
+                                    applicable=True, effect=_pct(eff, window_ok), start=start)
         else:
             cards["windows"] = dict(applicable=False, reason="이미 전부 교체했거나, 원래 창이 교체 창과 성능 차이가 작다")
     elif np.median([b["u_win_dir"] for b in bld]) > np.median(win_new) + 0.2 and not home.window_replaced:
@@ -186,17 +186,9 @@ def _compute(home, hh, n, seed, w) -> dict:
     cards["compare"] = dict(evidence="층 위치 효과는 마곡에서 최상층 맞음, 1층은 모델이 낮게 냄",
                             vs_mid=rel, base_kwh_m2=s.summary(base))
 
-    # 8. ranking of seasonal actions by median saving
-    actions = {"설정온도 1도 낮추기": cards["setpoint"]["alone"]["median"],
-               "평일 낮 끄기": cards["day_away"]["off"]["median"]}
-    if cards["close_room"]["applicable"]:
-        actions["안 쓰는 방 하나 더 잠그기"] = cards["close_room"]["effect"]["median"]
-    if cards["ventilation"]["applicable"]:
-        actions["환기장치 끄기(지금 습관 대비)"] = cards["ventilation"]["current_vs_off"]["median"]
-    if cards["windows"]["applicable"]:
-        actions["창 교체"] = cards["windows"]["effect"]["median"]
-    cards["ranking"] = dict(evidence="각 카드의 중앙값", order=sorted(
-        ((a, v) for a, v in actions.items() if np.isfinite(v)), key=lambda x: x[1]))
+    # Paired difference in savings on the same base. Whole-building, daily and investment
+    # comparisons have different premises and cannot be ranked against household habits.
+    cards["room_vs_day"] = _pct(ch["day_off"] - ch["close_room"], keep & rows_change)
     out["cards"] = cards
     return out
 
@@ -211,6 +203,8 @@ def _n(v: float) -> str:
 
 
 def _r(x, scale=100, unit="%"):
+    if not np.isfinite(x["median"]):
+        return "비교할 난방량 부족"
     return f"{_n(-x['median'] * scale)}{unit}(범위 {_n(-x['p95'] * scale)}–{_n(-x['p5'] * scale)}{unit})"
 
 
@@ -221,36 +215,38 @@ def render(out: dict) -> str:
     lines = [f"### {h['area']:.0f}㎡, {h['year']}년 승인 기준, {pos[h['position']]}"
              f"{', 발코니 확장' if h['extended'] else ', 발코니 비확장'}", ""]
     a = c["away_days"]
-    lines.append(f"- **며칠 비울 때 끄기** [{a['evidence']}] 끈 날은 난방이 약 {-a['effect']['median'] * 100:.0f}%"
-                 f"({-a['effect']['p95'] * 100:.0f}–{-a['effect']['p5'] * 100:.0f}%) 줄어요. 돌아온 날 더 쓰는 양은 "
-                 f"거의 없어요.")
+    obs = a["effect"]
+    lines.append(f"- **하루 이상 비운 날** [{a['evidence']}] 마곡에서 부재로 추정한 날의 난방량은 예상보다 "
+                 f"{-obs['median'] * 100:.0f}% 적었습니다(90% 신뢰구간 {-obs['p95'] * 100:.0f}–"
+                 f"{-obs['p5'] * 100:.0f}%). 난방을 껐는지는 알 수 없습니다.")
     d = c["day_away"]
-    lines.append(f"- **평일 낮(9–18시) 외출 때** [{d['evidence']}] 끄면 겨울 난방이 {_r(d['off'])} 줄어요. "
-                 f"2–3도만 낮추면 {_r(d['setback'])}. 바닥에 열이 남아 있어서 효과가 작아요.")
+    if out["household"]["mode"] != "weekday_day_off":
+        lines.append(f"- **평일 낮(9–18시) 난방 절감률** [{d['evidence']}] 10℃ 설정 {_r(d['off'])}, "
+                     f"2.5℃ 낮춤 {_r(d['setback'])}. 음수는 난방 증가입니다.")
     sp = c["setpoint"]
-    lines.append(f"- **설정온도 1도 낮추기** [{sp['evidence']}] 우리 집만 낮추면 {_r(sp['alone'])}, 건물 전체가 낮추면 "
-                 f"{_r(sp['building'])}. 차이는 위아래 이웃에게서 더 들어오는 열이에요.")
+    lines.append(f"- **설정온도 1도 낮추기** [{sp['evidence']}] 건물 전체가 함께 낮출 때 절감률 {_r(sp['building'])}. "
+                 "우리 집만 바꿀 때의 효과는 확인되지 않았습니다.")
     cr = c["close_room"]
     if cr["applicable"]:
-        gap = cr["gap_to_living"]["median"]
-        gap_txt = "거실과 거의 차이가 없어요(이웃·옆방 열이 들어와서)" if gap < 0.75 else f"거실보다 {gap:.0f}℃쯤 낮아져요"
-        lines.append(f"- **안 쓰는 방 하나 더 잠그기** [{cr['evidence']}] {_r(cr['effect'])} 줄어요. 그 방은 겨울 평균 "
-                     f"약 {cr['closed_room_t']['median']:.0f}℃로, {gap_txt}.")
+        lines.append(f"- **작은 방 하나 더 잠그기** [{cr['evidence']}] 절감률 {_r(cr['effect'])}.")
     v = c["ventilation"]
     if v["applicable"]:
-        lines.append(f"- **환기장치** [{v['evidence']}] 하루 8시간 넘게 켜는 집이 끄면 {_r(v['regular_vs_off'])} 줄어요. "
-                     f"공기질 이득은 계산에 없어요.")
-    else:
-        lines.append(f"- **환기장치** 해당 없음: {v['reason']}.")
+        use = out["household"]["vent_use"]
+        if use == 0:
+            lines.append("- **환기장치** 이미 사용하지 않아 추가 절감이 없습니다.")
+        else:
+            baseline = "하루 8시간 가동 예시" if use is None else f"하루 {use * 24:g}시간 가동"
+            delta = v["regular_vs_off"] if use is None else v["current_vs_off"]
+            lines.append(f"- **환기장치** [{v['evidence']}] {baseline} 대비 미가동 시 난방 절감률 "
+                         f"{_r(delta)}. 공기질 변화는 별도로 확인하세요.")
     wd = c["windows"]
     if wd["applicable"]:
-        lines.append(f"- **창(샷시) 교체** [{wd['evidence']}] {_r(wd['effect'])} 줄어요. 비용 회수 기간은 요금 환산이 "
-                     f"없어 아직 못 내요.")
+        premise = "나머지 창" if wd.get("start") == "balcony" else "원래 창"
+        lines.append(f"- **{premise} 교체** [{wd['evidence']}] 절감률 {_r(wd['effect'])}.")
     cm = c["compare"]["vs_mid"]
-    lines.append(f"- **같은 동 다른 층과 비교** [{c['compare']['evidence']}] 같은 생활이면 최상층은 중간층의 "
-                 f"{cm['top']['median']:.1f}배, 1층은 {cm['low_ground']['median']:.1f}배를 써요.")
-    order = ", ".join(f"{a} {-x * 100:.0f}%" for a, x in c["ranking"]["order"])
-    lines.append(f"- **이 집에서 효과 큰 순서** {order}. 며칠 비울 때 끄기는 비우는 날마다 그날 난방의 절반이에요.")
+    ratios = [f"{pos[k]} {q['median']:.1f}배" for k, q in cm.items() if np.isfinite(q["median"])]
+    if ratios:
+        lines.append(f"- **중간층 대비** [{c['compare']['evidence']}] " + ", ".join(ratios))
     # no total kWh/m2 line: out of range in the Magok check, so v1 says % only (docs/model-spec-v1.md §6)
     return "\n".join(lines)
 

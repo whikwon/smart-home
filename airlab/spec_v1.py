@@ -172,10 +172,15 @@ class Home:
     kind: str = "아파트"  # K-apt 단지분류: "아파트" | "주상복합" (§4.2 phi)
     shape: str = "slab"  # "slab" | "tower" (§4.2 Cp rows)
     end_side_az: float | None = None  # end unit's side facade azimuth; None = front + 90
+    ventilator: bool | None = None  # explicit equipment or approval-date estimate, None keeps frozen v1
+
+    @property
+    def has_ventilator(self) -> bool:
+        return ERAS[self.year]["mech"] if self.ventilator is None else self.ventilator
 
 
 V11_FIELDS = ("front_az", "bays", "master_m2", "infil", "floors", "floor", "story_h", "kind", "shape", "end_side_az",
-              "window_state")
+              "window_state", "ventilator")
 REF_FLOORS = 20  # reference runs without a building: a 20-floor slab (assumption, model spec v1.1 §7.1 runs)
 
 
@@ -207,13 +212,17 @@ def weather(front_az: float = 180.0) -> rc.Weather:
     times = [dt.datetime.fromisoformat(t) for t in h["time"]]
     keep = [i for i, t in enumerate(times) if (t - dt.timedelta(minutes=1)).date() <= SEASON[1] and i > 0]
     arr = {k: np.array([np.nan if v is None else v for v in h[k]], float)[keep] for k in h if k != "time"}
-    times = [times[i] for i in keep]
+    return hourly_weather([times[i] for i in keep], arr, LAT, LON, front_az)
+
+
+def hourly_weather(times, arr, lat, lon, front_az=180.0) -> rc.Weather:
+    """Open-Meteo arrays aligned to local timestamps at the end of each hour."""
     ghi, dni, dhi = arr["shortwave_radiation"], arr["direct_normal_irradiance"], arr["diffuse_radiation"]
-    sun = rc.sub_suns(times, LAT, LON)
+    sun = rc.sub_suns(times, lat, lon)
     back_az = (front_az + 180.0) % 360.0
-    front = rc.facade_irradiance(times, ghi, dni, dhi, LAT, LON, front_az, sun=sun)
-    back = rc.facade_irradiance(times, ghi, dni, dhi, LAT, LON, back_az, sun=sun)
-    rec = rc.recessed_irradiance(times, ghi, dni, dhi, LAT, LON, front_az, sun=sun)
+    front = rc.facade_irradiance(times, ghi, dni, dhi, lat, lon, front_az, sun=sun)
+    back = rc.facade_irradiance(times, ghi, dni, dhi, lat, lon, back_az, sun=sun)
+    rec = rc.recessed_irradiance(times, ghi, dni, dhi, lat, lon, front_az, sun=sun)
     dts = rc.sky_temperature_drop(arr["temperature_2m"], arr["relative_humidity_2m"], arr["cloud_cover"])
     return rc.Weather(times, arr["temperature_2m"], front, back, rec, dts, wind=arr["wind_speed_10m"] / 3.6,
                       front_az=front_az, wind_dir=arr["wind_direction_10m"])
@@ -237,7 +246,7 @@ def draw_building(rng, home: Home) -> dict:
              u_low_ground=_u(rng, r["u_low_ground"]), indirect=_u(rng, r["indirect"]),
              door_flow=float(np.exp(rng.uniform(*np.log(r["door_flow"])))), u_part=_u(rng, r["u_part"]),
              party_mult=_u(rng, r["party_mult"]), closed_leak=_u(rng, r["closed_leak"]),
-             u_door=_u(rng, r["u_door"]), mech_eff=_u(rng, r["mech_eff_ach"]) if r["mech_installed"] else 0.0,
+             u_door=_u(rng, r["u_door"]), mech_eff=_u(rng, r["mech_eff_ach"]) if home.has_ventilator else 0.0,
              shgc_glass=_u(rng, r["glass"]) * _u(rng, r["incidence"]) * _u(rng, r["frame"]) * _u(rng, r["screen"]))
     if home.window_state != "v1":
         d = _windows_v11(rng, home, r, d)
@@ -258,6 +267,9 @@ def _windows_v11(rng, home: Home, r: dict, d: dict) -> dict:
     u = _u(rng, r["u_win_replaced"])
     x = float(rng.random())
     state = home.window_state
+    if r["u_win_replaced"] == r["u_win_dir"]:
+        # §10.2: keep both original U-values and the same random stream, including in summer.
+        state = "original"
     if state == "replaced":  # the survey's replaced households: full / (full + balcony-only), by plan, any era key
         _, full, part = WINDOW_UNKNOWN[1990][59 if home.area < 72 else 84]
         state = "full" if x < full / (full + part) else "balcony"

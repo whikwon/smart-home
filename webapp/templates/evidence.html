@@ -11,17 +11,32 @@
     <section class="section" aria-labelledby="read">
       <h2 id="read" class="section__title">숫자 읽는 법</h2>
       <div class="prose">
-        <p>같은 조건의 집 40곳을 계산해서 가운데 값을 보여드려요. 카드를 열면 점(가운데 값)과 띠(대부분의 집이 들어가는 5–95% 범위)가 나와요.</p>
+        <p>입력한 답은 고정하고 나머지 조건을 바꿔 40번 계산해요. 점은 중앙값, 띠는 계산값의 5–95백분위예요. 실제 집의 90%가 이 안에 든다는 보장은 없어요.</p>
         <p>난방은 요금(원)이나 가스량이 아니라 방에 들어간 난방열 기준이에요. 계산 날씨는 {{ BASIS }}(12월 8일–2월 28일)예요. 대상은 서울 아파트, 온수 바닥난방, 59·84㎡예요.</p>
-        <p>난방 총량(kWh)은 보여주지 않아요. 서울 아파트 단지 실측과 비교했더니 1.6–1.8배 높게 나왔어요. 층이나 햇빛에 따른 차이(%)는 실측과 맞았어요.</p>
-        <p>공기는 범위 전체가 기준선 한쪽에 있을 때만 권해요. 걸치면 "집마다 달라요"라고 하고 측정을 권해요. 주택에는 법정 기준이 없어서 다중이용시설 기준(CO₂ 1,000ppm, 미세먼지 35µg/㎥)을 참고했어요.</p>
+        <p>서울 지역난방 199단지에서 오래된 창의 교체 비율을 반영한 뒤에도 단지별 난방열 절대오차율의 중앙값은 19.9%였어요. 연식 구간이 같은 두 단지의 사용량 순서를 맞힌 비율은 52.0%였어요. 개별 가구의 절감률은 검증되지 않아 총량과 추천 순위를 표시하지 않아요.</p>
+        <p>마곡 부재일 카드는 계량 자료로 부재를 추정해 예상량과 비교했어요. 이 카드의 띠는 세대를 다시 뽑아 구한 90% 신뢰구간이에요. 난방을 어떻게 조작했는지는 몰라요.</p>
+        <p>공기는 범위 전체가 기준선 한쪽에 있을 때만 권해요. 걸치면 "집마다 달라요"라고 하고 측정을 권해요. CO₂ 1,000ppm과 미세먼지 35µg/㎥는 비교용 참고선이에요. 짧은 최고 농도와 장시간 평균은 구분해서 보세요.</p>
       </div>
       <p class="cluster">
-        {{ chip({"mod": "measured", "label": "실측", "desc": ""}) }}
+        {{ chip({"mod": "measured", "label": "계량 자료 관찰", "desc": ""}) }}
         {{ chip({"mod": "model-measured", "label": "모델 + 실측 방향 확인", "desc": ""}) }}
         {{ chip({"mod": "model", "label": "모델 추정", "desc": ""}) }}
         {{ chip({"mod": "assumption", "label": "가정(D) 포함", "desc": ""}) }}
       </p>
+    </section>
+
+    <section class="section" aria-labelledby="checks">
+      <h2 id="checks" class="section__title">어떤 자료로 확인했나요?</h2>
+      <div class="prose">
+        <p>서울 지역난방은 2025년 1–2월 열량 계량 199단지와 요금에서 열량을 추정한 411단지를 따로 비교했어요. 두 표본은 일부 겹쳐요. 개별난방은 2023년 571단지의 월별 가스 사용량이 추위에 따라 얼마나 달라졌는지 봤어요.</p>
+        <p><a href="https://www.keei.re.kr/keei/download/keer/KEER15_14-2_90.pdf">목동·부평 400가구 조사</a>에서 방별로 온도를 조절한다고 답한 비율은 개별가스 91.5%, 지역난방 64.0%였어요. 실제로 방을 몇 개 끄는지는 알 수 없어 따로 물어봐요.</p>
+      </div>
+      {% for title, text in checks %}
+        <details class="card__details">
+          <summary>{{ title }}</summary>
+          <article class="prose">{{ text | safe }}</article>
+        </details>
+      {% endfor %}
     </section>
 
     <section class="section" aria-labelledby="not">

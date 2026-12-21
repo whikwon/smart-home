@@ -248,7 +248,7 @@ def draw_iaq(rng, home: s.Home, bld: dict, hh: dict, habits: Habits) -> dict:
     fry = habits.fry_per_week if habits.fry_per_week is not None else int(rng.integers(*DEFAULT["fry_week"], endpoint=True))
     laundry = habits.laundry_indoor if habits.laundry_indoor is not None else rng.random() < DEFAULT["laundry_indoor_p"]
     humid = habits.humidifier if habits.humidifier is not None else rng.random() < DEFAULT["humidifier_p"]
-    mech = s.era_ranges(home.year)["mech_installed"]
+    mech = home.has_ventilator
     d = dict(
         sexes=sexes, kids=kids, sleepers=min(sleepers, people), door=habits.door or "closed",
         airing=(times, minutes), gas=bool(gas), hood=hood, grill=min(grill, 7), fry=min(fry, 7 - min(grill, 7)),
@@ -575,7 +575,7 @@ def _run_home(home, n, hh, habits, seed, variants, heat) -> dict:
     irng = np.random.default_rng(seed + 1)
     iaq = [draw_iaq(irng, home, b, h, habits) for b, h in zip(bld, user)]
     names = list(variants or VARIANTS)
-    mech = s.era_ranges(home.year)["mech_installed"]
+    mech = home.has_ventilator
     if not mech:
         names = [v for v in names if not v.startswith("vent_")]
     # zone temperatures and airing heat cost from the heating model

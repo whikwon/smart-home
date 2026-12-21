@@ -7,6 +7,7 @@ Design: docs/webapp-design.md. Engines: airlab.answers_v1 (heating v1.0), airlab
 
 from __future__ import annotations
 
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -288,9 +289,18 @@ def result(request: Request, run_id: str, tab: str = "heat"):
     total = len(asked)
     ctx = _heat_ctx(run) | _air_ctx(run)
     name, spec = _home(run.answers)
+    fit = _fit(run.answers)
+    # A saved run gets a new input hash when re-parsed with the expanded question catalogue.
+    if run_id != run.id:
+        if shown["era"] == "2003":
+            fit.append("이전 답변의 승인 구간이 둘로 나뉘었어요. 2006년 2월부터 2008년 7월까지 승인된 집은 "
+                       "수정에서 승인 시기를 다시 골라 주세요.")
+        if shown["vent"] == "never":
+            fit.append("예전 ‘안 켠다’ 답은 장치가 있지만 쓰지 않는 경우로 계산했어요. "
+                       "환기장치가 없다면 수정에서 ‘장치가 없다’를 골라 주세요.")
     response = _page(request, "result.html", run=run, home=name, spec=spec, answered=answered, total=total,
                      narrow=unanswered_priority(run.answers), tips=_tips(ctx), tab=tab, result_tabs=RESULT_TABS,
-                     plan=_plan_ctx(run, fetch=False), fit=_fit(run.answers), **ctx)
+                     plan=_plan_ctx(run, fetch=False), fit=fit, **ctx)
     # The "우리 집" tab and the today page reopen this result. Only the run id (an input hash) is kept.
     response.set_cookie(LAST_RUN, run.id, max_age=LAST_RUN_AGE, httponly=True, samesite="lax")
     return response
@@ -593,9 +603,17 @@ def offline(request: Request):
 
 @app.get("/evidence", response_class=HTMLResponse)
 def evidence(request: Request):
-    md = MarkdownIt("commonmark").enable("table")
-    html = md.render((ROOT / "docs" / "logic-overview.md").read_text())
-    return _page(request, "evidence.html", body=html, not_answered=NOT_ANSWERED)
+    md = MarkdownIt("commonmark", {"html": False}).enable("table")
+
+    def note(filename):
+        body = (ROOT / "docs" / filename).read_text()
+        # Only external source links resolve in the app. Keep repository cross-references as plain text.
+        body = re.sub(r"\[([^\]]+)\]\((?!https?://)[^)]*\)", r"\1", body)
+        return md.render(body)
+
+    checks = [("단지별 오차와 표본 수에 따른 차이", note("guide-validation.md")),
+              ("난방 조절과 생활 습관에 관한 국내 연구", note("heating-control-research.md"))]
+    return _page(request, "evidence.html", body=note("logic-overview.md"), checks=checks, not_answered=NOT_ANSWERED)
 
 
 @app.get("/design", response_class=HTMLResponse)

@@ -6,6 +6,7 @@
       <ul class="list" role="list">
         {% for t in air.tradeoffs %}{{ card_row("tradeoff", t) }}{% endfor %}
       </ul>
+      <p class="footnote">난방열과 CO₂ 변화를 함께 계산했어요. 실제 바깥 공기와 날씨도 확인하세요.</p>
     </section>
   {% endif %}
 
@@ -14,7 +15,7 @@
     <ul class="list" role="list">
       {% for c in air.cards %}{{ card_row("air", c) }}{% endfor %}
     </ul>
-    <p class="footnote">기준은 CO₂ 1,000ppm, 미세먼지 35µg/㎥예요.</p>
+    <p class="footnote">모델 비교용 참고선은 CO₂ 1,000ppm, 미세먼지 35µg/㎥예요. 범위가 걸치면 실내 측정으로 확인하세요.</p>
   </section>
 
   <div class="sheets">

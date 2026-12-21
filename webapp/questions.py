@@ -1,4 +1,4 @@
-"""Question catalogue: one source for the form, the defaults shown to the user and the "narrow the range" list.
+"""Question catalogue: one source for the form, the defaults shown to the user and the follow-up list.
 
 Choices, defaults and grades follow docs/model-spec-v1.md §3 (heating) and docs/iaq-spec-v0.md §3 (air).
 The value "" always means "not answered": the engine then draws from the population default.
@@ -30,7 +30,7 @@ class Question:
     default_text: str = ""  # what the engine assumes when unanswered
     grade: str = ""  # evidence grade of that default (A-D)
     why: str = ""  # what the answer changes
-    priority: bool = False  # default is grade D: answering narrows the range the most
+    priority: bool = False  # weakly supported default
     required: bool = False
     initial: str = UNKNOWN
     unknown_label: str = "모름 · 건너뛰기"
@@ -49,16 +49,19 @@ class Question:
         return vals if self.required else vals | {UNKNOWN}
 
 
+NON_ROOM_TEMPERATURE = ("timer", "water", "none")  # no air setpoint to compare
+
 STEPS = (
     ("home", "우리 집", "연식, 층, 면적은 결과를 가장 크게 가릅니다."),
-    ("heat", "난방 습관", "답하지 않은 항목은 서울 아파트 가구의 평균적인 분포로 계산합니다."),
+    ("heat", "난방 습관", "답하지 않은 항목은 조사와 가정에 따른 기본값으로 계산합니다."),
     ("air", "공기질 습관", "잠, 요리, 환기 습관에 따라 실내 공기가 달라집니다."),
 )
 
 ERA_OPTIONS = (
     Option("1990", "1987–2000년 승인", "대략 1990–2003년 준공. 외벽 0.58, 금속 이중창"),
-    Option("2003", "2001–2008년 7월 승인", "대략 2003–2011년 준공. 외벽 0.47"),
-    Option("2009", "2008년 8월–2011년 1월 승인", "대략 2011–2014년 준공. 환기장치 의무"),
+    Option("2003", "2001년–2006년 1월 승인", "외벽 0.47"),
+    Option("2006", "2006년 2월–2008년 7월 승인", "외벽 0.47, 환기장치가 있다고 가정"),
+    Option("2009", "2008년 8월–2011년 1월 승인", "대략 2011–2014년 준공. 환기장치가 있다고 가정"),
     Option("2012", "2011년 2월–2013년 8월 승인", "대략 2013–2016년 준공. 외벽 0.36"),
     Option("2015", "2013년 9월–2016년 6월 승인", "대략 2016–2019년 준공. 외벽 0.27"),
     Option("2017", "2016년 7월–2018년 8월 승인", "대략 2018–2021년 준공. 외벽 0.21"),
@@ -70,7 +73,7 @@ QUESTIONS: tuple[Question, ...] = (
     Question(
         "built", "home", "언제 준공(입주)했나요?", (), required=True, widget="year",
         hint="연도만 알아도 돼요. 단지를 찾으면 자동으로 채워져요.",
-        why="연식이 겨울 난방 총량을 약 3배까지 가릅니다. 단열 기준은 사업계획승인 시기로 정해져서, 준공에서 약 3년을 빼서 추정해요.",
+        why="단열 기준은 사업계획승인 시기로 정해져서, 준공에서 약 3년을 빼서 추정해요.",
         grade="A",
     ),
     Question(
@@ -82,7 +85,7 @@ QUESTIONS: tuple[Question, ...] = (
         "position", "home", "몇 층인가요?",
         (Option("mid", "중간층"), Option("top", "최상층", "지붕과 맞닿음"),
          Option("low_ground", "1층", "아래가 주차장·창고"), Option("low_pilotis", "1층", "아래가 필로티(빈 공간)")),
-        required=True, why="최상층은 같은 생활에서 중간층의 1.4–1.8배를 씁니다.", grade="A",
+        required=True, why="지붕과 아래 공간에 따라 열이 빠져나가는 양이 달라져요.", grade="A",
     ),
     Question(
         "end_unit", "home", "옆 세대 없이 측면이 바깥에 닿는 끝 세대인가요?",
@@ -92,7 +95,7 @@ QUESTIONS: tuple[Question, ...] = (
     Question(
         "extended", "home", "발코니를 확장했나요?",
         (Option("yes", "확장"), Option("no", "확장 안 함", "발코니 창 + 안쪽 창")),
-        default_text="2009년 이후 승인은 확장, 그 전은 비확장", grade="D",
+        default_text="2008년 8월 이후 승인은 확장, 그 전은 비확장", grade="D",
         why="남쪽 창이 바깥에 바로 닿는지가 바뀝니다.",
     ),
     Question(
@@ -102,16 +105,15 @@ QUESTIONS: tuple[Question, ...] = (
         # model-spec-v1.1 §10.2 (switched on alone, 2026-12-11): "모름" for 1987.7-2000.12 approvals = the 2002
         # KIER/KICT survey mix by size (about 10 % original); "yes" = the v1.0 answer "바꿨음" (survey mix of full/balcony)
         default_text="1987–2000년 승인은 조사 비율로 섞음(원래 창 약 10%), 그 뒤는 원래 창", grade="C",
-        hint="2008년 7월 이전 승인 단지에서만 결과가 달라집니다. 20년 넘은 단지는 약 90%가 창의 일부나 전부를 "
-             "바꿨습니다(전부는 약 3분의 1).",
-        legacy=("yes",),
+        hint="2008년 7월까지 승인된 단지에서만 결과가 달라져요. 원래 창인지 모르면 교체 효과는 참고용으로만 보여드려요.",
+        why="기존 창의 종류에 따라 교체 효과와 겨울 난방 계산이 달라져요.", legacy=("yes",),
     ),
     Question(
         "heating", "home", "난방 방식은요?",
         (Option("individual", "개별난방", "집에 가스보일러"), Option("district", "지역난방", "열 공급 회사"),
          Option("central", "중앙난방", "단지 보일러실")),
         hint="단지를 찾으면 자동으로 채워져요.",
-        default_text="서울 단지의 94%인 개별·지역난방처럼 집에서 온도를 정한다고 봐요", grade="A",
+        default_text="집에서 온도를 정할 수 있다고 가정해요", grade="D",
         why="중앙난방이면 집에서 할 수 없는 카드를 빼요. 요금 설명도 방식마다 달라요. 계산 숫자는 바뀌지 않아요.",
     ),
     Question(
@@ -123,31 +125,40 @@ QUESTIONS: tuple[Question, ...] = (
     ),
     # ---------------------------------------------------------------- heating
     Question(
-        "comfort", "heat", "집을 어느 정도 따뜻하게 하나요?",
+        "comfort", "heat", "평소 난방을 어떻게 설정하나요?",
         (Option("cool", "선선하게", "20–22℃"), Option("normal", "보통", "22–23.5℃"),
-         Option("warm", "따뜻하게", "23.5–25℃")),
-        default_text="평균 22.5℃, 표준편차 1.8℃", grade="A",
-        why="모든 카드의 기준점입니다. 이웃보다 따뜻하게 하면 이웃 열이 덜 들어옵니다.",
+         Option("warm", "따뜻하게", "23.5–25℃"), Option("water", "온돌·난방수 온도"),
+         Option("timer", "예약·시간 중심"), Option("none", "직접 정하지 않아요")),
+        default_text="평균 22.5℃, 표준편차 1.8℃로 가정", grade="C",
+        hint="온도는 조절기에 설정한 실내 온도예요. 온돌·예약 등은 기본 분포로 계산하고 실내 설정온도 비교를 빼요.",
+        why="실내 온도 조절 여부에 따라 비교할 수 있는 난방 습관이 달라져요.",
     ),
     Question(
         "vent", "heat", "환기장치(전열교환기)를 켜나요?",
-        (Option("never", "안 켠다"), Option("short", "하루 1–3시간"), Option("long", "하루 8시간 이상")),
-        default_text="안 켬 50%, 1–3시간 30%, 8시간+ 20%", grade="D",
-        hint="2006년 이후 승인 단지에만 있습니다.",
-        why="환기장치가 있는 집에서 결과를 가장 크게 바꾸는 항목입니다.",
+        (Option("absent", "장치가 없다"), Option("never", "있지만 안 켠다"),
+         Option("short", "하루 1–3시간"), Option("long", "하루 8시간 이상")),
+        default_text="2006년 2월부터 승인된 단지는 설치로 가정하고, 안 켬 50%, 1–3시간 30%, 8시간 이상 20%로 계산", grade="D",
+        hint="설치 여부를 아시면 연식보다 이 답을 우선해요.",
+        why="설치 여부와 사용 시간이 난방열과 아침 안방 CO₂ 계산에 함께 들어가요.",
     ),
     Question(
-        "closed_rooms", "heat", "난방을 안 트는 방이 있나요?",
+        "room_control", "heat", "방마다 난방을 따로 끌 수 있나요?",
+        (Option("yes", "가능해요", "조절기나 밸브가 있어요"), Option("no", "어려워요")),
+        default_text="가능하다고 가정하고 조건을 표시해요", grade="D", priority=True,
+        why="같은 난방 방식에서도 방별 조절 여부가 달라요. 조절하기 어려우면 추가로 잠그는 비교를 빼요. 잠근 방 수를 모르면 0개로 둬요.",
+    ),
+    Question(
+        "closed_rooms", "heat", "평소 난방을 끄고 지내는 방은 몇 개인가요?",
         (Option("0", "없음"), Option("1", "1개"), Option("2", "2개")),
         default_text="없음 70%, 1개 20%, 2개 10%", grade="D", priority=True,
-        why="기본값의 근거가 없어서, 답하면 범위가 많이 좁아집니다.",
+        why="작은 방부터 순서대로 잠근다고 가정해요. 이미 두 방을 잠근 경우에는 추가 비교를 빼요.",
     ),
     Question(
         "mode", "heat", "평일 낮에 집이 비면 난방을 어떻게 하나요?",
         (Option("continuous", "그대로 둔다"), Option("weekday_day_off", "끈다"),
          Option("weekday_day_setback", "2–3℃ 낮춘다")),
         default_text="그대로 60%, 끈다 25%, 낮춘다 15%", grade="D", priority=True,
-        why="기본값의 근거가 없어서, 답하면 범위가 좁아집니다.",
+        why="이미 낮에 끄고 있다면 같은 행동을 다시 제안하지 않아요.",
     ),
     Question(
         "people", "heat", "식구는 몇 명인가요?",
@@ -164,8 +175,8 @@ QUESTIONS: tuple[Question, ...] = (
     Question(
         "master_sleepers", "air", "안방에서 몇 명이 자나요?",
         (Option("1", "1명"), Option("2", "2명"), Option("3", "3명 이상", "아이 포함")),
-        default_text="2인 이상 가구는 어른 2명, 0–3세 아이가 있으면 +1명", grade="D",
-        why="아침 안방 CO₂를 가장 크게 바꾸는 항목입니다(1명 1,450 → 3명 3,021ppm, 손계산).",
+        default_text="1인 가구는 1명, 그 외에는 2명", grade="D",
+        why="자는 동안 안방에서 호흡하는 사람 수에 따라 아침 CO₂가 달라져요.",
     ),
     Question(
         "door", "air", "잘 때 방문을 닫나요?",
@@ -184,7 +195,7 @@ QUESTIONS: tuple[Question, ...] = (
         "stove", "air", "가스레인지인가요, 인덕션인가요?",
         (Option("gas", "가스레인지"), Option("induction", "인덕션·전기")),
         default_text="가스 64% (2016)", grade="A",
-        why="가스불은 요리만으로 거실 CO₂를 1,000ppm 넘게 올립니다.",
+        why="가스 연소와 사람의 호흡이 저녁 거실 CO₂에 함께 영향을 줘요.",
     ),
     Question(
         "hood", "air", "요리할 때 후드를 켜나요?",
@@ -256,7 +267,8 @@ def label_of(key: str, value: str) -> str:
 GRADE_TEXT = {"A": "통계·법령 근거", "B": "해외 문헌", "C": "근거 값에서 계산", "D": "근거 없는 가정"}
 ERA_START = (  # (first approval date of the era, era key); docs/model-spec-v1.md §2.1
     (dt.date(2018, 9, 1), "2020"), (dt.date(2016, 7, 1), "2017"), (dt.date(2013, 9, 1), "2015"),
-    (dt.date(2011, 2, 1), "2012"), (dt.date(2008, 8, 1), "2009"), (dt.date(2001, 1, 1), "2003"),
+    (dt.date(2011, 2, 1), "2012"), (dt.date(2008, 8, 1), "2009"), (dt.date(2006, 2, 1), "2006"),
+    (dt.date(2001, 1, 1), "2003"),
 )
 APPROVAL_LAG_DAYS = 3 * 365  # completion − approval: typically 2.5–3.5 years (assumption, grade C)
 EDGE_DAYS = 183  # an approval estimate this close to a rule change could be either era

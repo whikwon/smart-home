@@ -5,8 +5,7 @@
 {%- endmacro %}
 
 {% macro chips(list) -%}
-  {#- "초안 모델 v0" is a note for us, not for the reader: it stays in the evidence page. -#}
-  <span class="cluster">{% for c in list if c.mod != "draft" %}{{ chip(c) }}{% endfor %}</span>
+  <span class="cluster">{% for c in list %}{{ chip(c) }}{% endfor %}</span>
 {%- endmacro %}
 
 {% macro range_bar(b, caption="") -%}
@@ -78,7 +77,7 @@
             {% for b in c.bars %}{{ labelled_bar(b.label, b, b.value, b.range) }}{% endfor %}
           </ul>
         {% else %}
-          {{ range_bar(c.bars[0], "점은 가운데 값, 띠는 대부분의 집이 들어가는 범위예요") }}
+          {{ range_bar(c.bars[0], c.caption or "점은 계산값의 중앙값, 띠는 5–95백분위 범위예요") }}
         {% endif %}
       </div>
       {% if c.caveat %}
@@ -94,7 +93,7 @@
     <header class="card__header">
       <h3 class="card__title">{{ t.title }}</h3>
       <p class="small muted">{{ t.lever }}</p>
-      {{ chips([{"mod": "draft", "label": "초안 모델 v0", "desc": ""}]) }}
+      {{ chips([{"mod": "draft", "label": "공기질 모델 추정", "desc": ""}]) }}
     </header>
     {% if t.heat %}
       <div class="stack stack--tight">
@@ -167,7 +166,7 @@
                 <th scope="row">{{ r.name }}</th>
                 <td>{{ r.rh }} <span class="muted small">({{ r.rh_range }})</span></td>
                 <td>{{ r.risk }}</td>
-                <td>{{ r.cond }}</td>
+                <td>{{ r.cond }}{% if r.cond_range %} <span class="muted small">({{ r.cond_range }})</span>{% endif %}</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -198,7 +197,7 @@
 
 {# ---- lists: one row per answer (action, what it changes, one number); the card opens as a sheet ---- #}
 
-{% set VERDICT_WORD = {"over": "기준 넘어요", "mixed": "집마다 달라요", "under": "괜찮아요"} %}
+{% set VERDICT_WORD = {"over": "기준 넘어요", "mixed": "집마다 달라요", "under": "참고선 아래"} %}
 
 {# An empty slot of its final size; static/js/pixel.js draws the looping dot scene into it. #}
 {% macro pixel(scene, size="row") -%}
@@ -255,7 +254,7 @@
 {% macro card_row(kind, c) -%}
   {# One list row for any card kind: heat, compare, tradeoff, air. #}
   {% if kind == "heat" and c.applicable is defined and not c.applicable %}{{ row("", c.name, c.na or "해당 없어요", muted=true) }}
-  {% elif kind == "heat" %}{{ row("#" ~ c.id, c.name, c.sub, c.value, c.tier, "줄어요") }}
+  {% elif kind == "heat" %}{{ row("#" ~ c.id, c.name, c.sub, c.value, c.tier, c.caption_short) }}
   {% elif kind == "compare" %}{{ row("#" ~ c.id, c.name, c.sub, c.value) }}
   {% elif kind == "tradeoff" and c.effects %}{{ tip_row(dict(href="#" ~ c.id, title=c.name, effects=c.effects)) }}
   {% else %}{{ my_verdict(c) }}{% endif %}
@@ -268,6 +267,9 @@
       {%- set scene = PIXEL_FOR.get(t.href, "") %}{% if scene %}{{ pixel(scene) }}{% endif %}
       <span class="row__main">
         <span class="row__title">{{ t.title }}</span>
+        {%- if not t.effects and t.detail %}
+          <span class="tip__effect tip__effect--gain">▲ {{ t.detail }}{% if t.value %} <b>{{ t.value }}</b> 감소 추정{% endif %}</span>
+        {%- endif %}
         {%- for e in t.effects or [] %}
           <span class="tip__effect tip__effect--{{ e.way }}"><span class="tip__arrow" aria-hidden="true">{{ "▲" if e.way == "gain" else "▼" }}</span>
             <span class="visually-hidden">{{ "좋은 점" if e.way == "gain" else "대가" }}: </span>{{ e.what }} <b>{{ e.amount }}</b>{{ "" if e.tail.startswith("으로") else " " }}{{ e.tail }}

@@ -7,7 +7,7 @@ plan, slab block, stair-core access, south facing, 4 bays).
 
 from __future__ import annotations
 
-from .questions import UNKNOWN, era_from_built, label_of, parse_built
+from .questions import NON_ROOM_TEMPERATURE, UNKNOWN, era_from_built, label_of, parse_built
 from .registry import plan_of
 
 HEATING_OF_KAPT = {"개별난방": "individual", "지역난방": "district", "중앙난방": "central"}  # K-apt codeHeatNm; 기타 → unknown
@@ -31,7 +31,7 @@ def control(a: dict) -> str:
 
 
 CENTRAL_ASK = "중앙난방은 단지가 공급 시간과 온도를 정해요. 집에 온도조절기가 있을 때의 숫자예요."
-VALVE_AWAY = "밸브를 잠가 끄는 경우예요. 실측은 온도조절기가 있는 지역난방 단지 값이에요."
+VALVE_AWAY = "지역난방 단지의 관찰값으로 밸브 조작 효과는 알 수 없어요."
 VALVE_NA = "밸브만 있어 해당 없어요"
 
 BILL = {
@@ -50,6 +50,9 @@ def fit_notes(a: dict, hall: str = "", template: str = "") -> list[str]:
     """Ways this home differs from the plan the numbers were computed on. hall: K-apt 복도유형 of the picked complex;
     template: the starting shape of the household's drawn plan ("" when not drawn)."""
     notes = []
+    if a.get("comfort") in NON_ROOM_TEMPERATURE:
+        notes.append("실내 설정온도를 직접 쓰지 않는 집이에요. 예약 시간이나 난방수 온도를 재현할 수 없어 "
+                     "실내 설정온도 기본 분포로 계산하고 온도 조절 비교는 뺐어요.")
     built = parse_built(a.get("built", "")) if a.get("built") else None
     if a.get("area_m2"):
         area = float(a["area_m2"])

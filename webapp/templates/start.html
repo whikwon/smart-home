@@ -6,7 +6,7 @@
     <legend class="field__legend">
       {{ q.title }}
       {% if q.essential %}<span class="chip chip--required chip--plain">필수</span>{% endif %}
-      {% if q.priority %}<span class="chip chip--assumption">답하면 범위가 좁아져요</span>{% endif %}
+      {% if q.priority %}<span class="chip chip--assumption">기본값 근거가 약해요</span>{% endif %}
     </legend>
     {% if q.hint %}<p class="field__hint">{{ q.hint }}</p>{% endif %}
     {% if q.widget == "year" %}
@@ -110,15 +110,15 @@
             {# Paged mode only: after the required four, choose between the result and more questions. #}
             <section class="checkpoint" data-page="q-ready" data-checkpoint hidden aria-labelledby="ready-title">
               <h2 id="ready-title" class="checkpoint__title" tabindex="-1">필수 질문이 끝났어요</h2>
-              <p class="muted">지금 결과를 볼 수 있어요. 습관을 더 답하면 결과 범위가 좁아져요.</p>
+              <p class="muted">지금 결과를 볼 수 있어요. 더 답하면 가정한 값을 우리 집 정보로 바꿔요.</p>
               <div class="stack stack--tight">
                 <button class="button button--primary" type="submit">결과 보기</button>
-                <button class="button" type="button" data-next>더 답하고 범위 좁히기</button>
+                <button class="button" type="button" data-next>생활 습관 더 답하기</button>
               </div>
             </section>
 
             <details class="group" {% if values.extended or values.window_replaced or values.era %}open{% endif %}>
-              <summary class="group__summary">알면 더 정확해요 <span class="muted small">발코니, 창, 난방 방식, 승인 시기</span></summary>
+              <summary class="group__summary">추가로 알려주세요 <span class="muted small">발코니, 창, 난방 방식, 승인 시기</span></summary>
               <div class="stack">
                 {% for q in qs if not q.essential %}{{ field(q) }}{% endfor %}
               </div>

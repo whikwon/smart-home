@@ -207,7 +207,7 @@ def draw_building(rng, home: Home) -> dict:
         win_area=[_u(rng, iaq.R["window_area"]) for _ in iaq.AIRING_ZONES],
         window_mult=_u(rng, iaq.R["window_mult"]), back_window_area=_u(rng, iaq.R["back_window_area"]),
         cross_dcp=_u(rng, iaq.R["cross_dcp"]), wind_height=_u(rng, iaq.R["wind_height"]),
-        mech_supply=_u(rng, iaq.R["mech_supply_ach"]) if r["mech_installed"] else 0.0,
+        mech_supply=_u(rng, iaq.R["mech_supply_ach"]) if home.has_ventilator else 0.0,
         moist_recovery=_u(rng, iaq.R["moist_recovery"]),
     )
     if b.get("win_state") in ("full", "balcony") and not home.extended:  # v1.1 §10.2: the balcony's outer glass

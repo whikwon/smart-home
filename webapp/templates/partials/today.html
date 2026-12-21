@@ -57,7 +57,7 @@
       {% if t.best and t.best.ok %}
         <h2 id="today-title" class="today__headline">{% if t.hourly %}<a class="today__headline-link" href="#next-24h">{% endif %}창문은 {{ t.best.day }} {{ t.best.hour }}시에<br>{% if mins %}딱 {{ mins }}분만{% else %}10분{% endif %} 여세요{% if t.hourly %}</a>{% endif %}</h2>
       {% elif t.best %}
-        <h2 id="today-title" class="today__headline">{% if t.hourly %}<a class="today__headline-link" href="#next-24h">{% endif %}오늘은 {{ t.best.hour }}시에<br>{{ "딱 " ~ mins ~ "분만" if mins else "잠깐만" }} 여세요{% if t.hourly %}</a>{% endif %}</h2>
+        <h2 id="today-title" class="today__headline">{% if t.hourly %}<a class="today__headline-link" href="#next-24h">{% endif %}{{ t.best.day }} {{ t.best.hour }}시에도 미세먼지를 확인하세요{% if t.hourly %}</a>{% endif %}</h2>
       {% else %}
         <h2 id="today-title" class="today__headline">시간별 예보가 없어요</h2>
       {% endif %}
@@ -86,9 +86,9 @@
     <div class="glass humid">
       {{ pixel("humid", "card") }}
       <div class="humid__body">
-        <p class="glass__label humid__label">실내 습도</p>
-        <p class="humid__value"><b class="glass__value">{{ t.mould[0] }}%</b> 넘지 않게</p>
-        <p class="glass__sub">오늘 밤 {{ t.t_low }}°까지 추워져서, 습도가 이보다 높으면 차가운 벽 모서리에 곰팡이가 생겨요</p>
+        <p class="glass__label humid__label">가습 참고 습도</p>
+        <p class="humid__value"><b class="glass__value">{{ t.mould[0] }}%</b></p>
+        <p class="glass__sub">앞으로 24시간 동안 바깥이 {{ t.t_low }}°까지 추워져서, 실내 22℃에서 이 습도면 가장 차가운 모서리의 표면 습도가 80%에 이를 수 있어요. 실제 결로는 창과 벽 상태에 따라 달라요</p>
       </div>
     </div>
 

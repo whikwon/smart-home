@@ -9,18 +9,18 @@ from __future__ import annotations
 import math
 
 from . import scope
-from .questions import BY_KEY, UNKNOWN
+from .questions import BY_KEY, NON_ROOM_TEMPERATURE, UNKNOWN
 
 CO2_LIMIT = 1000.0  # ppm, multi-use facility standard used as a reference (no legal limit for homes)
 PM_LIMIT = 35.0  # ug/m3, "다" group standard from 2026
 MOULD_RH = 80.0  # surface RH, ISO 13788
 
 EVIDENCE = {  # chip modifier, short label, long description
-    "measured": ("measured", "실측", "계량 자료에서 직접 잰 값"),
+    "measured": ("measured", "계량 자료 관찰", "부재를 추정해 비교한 값으로 난방 조작은 확인되지 않음"),
     "model-measured": ("model-measured", "모델 + 실측 방향 확인", "모델 값이고, 실측과 방향이 맞음"),
     "model": ("model", "모델 추정", "모델 값만 있고 아직 검증하지 않음"),
     "assumption": ("assumption", "가정(D) 포함", "근거 없는 값이 결과에 들어감"),
-    "draft": ("draft", "초안 모델 v0", "공기질 모델은 동결 전 초안"),
+    "draft": ("draft", "공기질 모델 추정", "실제 집에서 검증되지 않은 초안"),
 }
 VERDICT = {
     "over": ("over", "기준 넘음", "범위 전체가 기준선 위"),
@@ -41,7 +41,7 @@ def chip(kind: str) -> dict:
 
 def evidence_chips(text: str) -> list[dict]:
     """answers_v1 label strings → chips."""
-    if text.startswith("실측"):
+    if text.startswith(("실측", "계량 자료 관찰")):
         chips = [chip("measured")]
     elif "실측과 방향 같음" in text:
         chips = [chip("model-measured")]
@@ -71,11 +71,12 @@ def cost(what: str, amount: str) -> dict:
 def co2_note(before: dict, after: dict, verb: str) -> str:
     """How stuffy the bedroom is in the morning now and after the change, against the 1,000 ppm line (a % alone
     hides whether it is still over). The tip only exists when `before` is not clearly under the line."""
-    now = "지금은 아침마다 권장 기준(1,000ppm)을 넘고" if verdict(before, CO2_LIMIT)["key"] == "over" \
-        else "지금은 권장 기준(1,000ppm)을 넘는 날도 있고"
-    then = {"under": f"{verb}면 기준 아래로 내려가요", "over": {"켜": "켜도", "열": "열어도"}.get(verb, verb) + " 기준보다 높아요",
-            "mixed": f"{verb}면 기준 근처까지 내려가요"}[verdict(after, CO2_LIMIT)["key"]]
-    return f"{now}, {then}"
+    now = "현재 습관에서 아침 CO₂ 추정 범위는 참고선(1,000ppm)"
+    now += "보다 높아요." if verdict(before, CO2_LIMIT)["key"] == "over" else "을 포함해요."
+    then = {"under": f"{verb}면 추정 범위 전체가 참고선 아래로 내려가요",
+            "over": {"켜": "켜도", "열": "열어도"}.get(verb, verb) + " 추정 범위 전체가 참고선보다 높아요",
+            "mixed": f"{verb}면 추정 범위에 참고선이 포함돼요"}[verdict(after, CO2_LIMIT)["key"]]
+    return f"{now} {then}"
 
 
 def airing_effects(m: dict) -> list[dict]:
@@ -193,104 +194,117 @@ def heat_cards(out: dict, answers: dict | None = None) -> dict:
     cards: list[dict] = []
     ranking: list[tuple[str, str, dict]] = []  # (anchor, name, saving)
 
+    def unavailable(key, name, reason="비교 기준이 되는 난방량이 너무 작아요"):
+        cards.append(dict(id=key, title=name, applicable=False, reason=reason, na=reason, **short(name, reason)))
+
     a = c["away_days"]
     eff = saving(a["effect"])
     cards.append(dict(
-        id="away-days", title="며칠 집을 비울 때 끄는 게 나아요?",
-        answer=f"끈 날은 그날 난방이 약 {n0(eff['median'])}% 줄어요. 돌아온 날 더 쓰는 양은 거의 없어요"
-               f"(다음 날 {n0(-a['next_day'] * 100)}% 감소).",
-        stat=dict(value=n0(eff["median"]), unit="% 감소", range=f"범위 {span(eff, unit='%')}", note="끈 날 하루 기준"),
-        bars=[bar(eff, 0, 100, label="끈 날 감소", unit="%")], chips=evidence_chips(a["evidence"]),
-        details=["마곡 2014년 단지 411세대, 1,574 부재일의 계량 자료입니다. 9단지에서도 −54%로 재현됐습니다.",
-                 "모델이 아니라 실측값입니다. 모델은 하루 이상 외출의 반응을 잘 맞추지 못해서 쓰지 않았습니다."],
-        caveat=" ".join(x for x in ("외출 모드와 완전히 끄기의 차이는 말할 수 없어요. 실측은 두 경우가 섞인 값이에요.",
-                                    scope.VALVE_AWAY if ctl == "valve" else ask) if x),
-        scope="비우는 날마다", **short("며칠 비울 땐 끄기", "비운 날 하루 난방", eff["median"])))
+        id="away-days", title="하루 이상 집을 비운 날의 난방은 어땠나요?",
+        answer=f"마곡에서 집을 비운 것으로 추정한 날에는 난방량이 평소 예상보다 약 {n0(eff['median'])}% 적었어요.",
+        stat=dict(value=n0(eff["median"]), unit="% 적음", range=f"90% 신뢰구간 {span(eff, unit='%')}", note="부재일 전체"),
+        bars=[bar(eff, 0, 100, label="예상 대비 차이", unit="%")], chips=[chip("measured")],
+        caption="점은 전체 관찰값, 띠는 세대 단위로 다시 뽑아 계산한 90% 신뢰구간이에요.",
+        details=["마곡 2014년 단지 411세대의 전기·수도·급탕 사용으로 부재를 추정했어요. 총 1,574일을 비교했어요.",
+                 "그날 집에 있던 세대의 평균에 각 세대의 평소 사용 배율을 곱해 예상량을 구했어요.",
+                 "하루만 비운 경우 30%, 연속 부재 둘째 날부터는 61% 적었어요. 마곡 9단지의 부재일 전체는 54% 적었어요."],
+        caveat="난방을 껐는지, 외출 모드를 썼는지는 알 수 없어요. " + (scope.VALVE_AWAY if ctl == "valve" else ask),
+        caption_short="적었어요", **short("하루 이상 비운 날", "마곡 관찰 · 그날 예상량 대비", eff["median"])))
 
+    air_control = ans.get("comfort") not in NON_ROOM_TEMPERATURE
+    unsupported = "실내 설정온도를 직접 조절하는 집에서만 비교할 수 있어요"
     d = c["day_away"]
     if ctl == "valve":
-        cards.append(_not_here("day-away", "출근할 때 꺼야 해요, 켜둬야 해요?", "출근할 때 끄기"))
-    elif ok(d["off"]):
+        cards.append(_not_here("day-away", "평일 낮 난방", "평일 낮 난방"))
+    elif not air_control:
+        unavailable("day-away", "평일 낮 난방", unsupported)
+    elif ans.get("mode") == "weekday_day_off" or out["household"].get("mode") == "weekday_day_off":
+        unavailable("day-away", "평일 낮 난방", "이미 평일 낮에 끄고 있어요")
+    elif ok(d["off"]) and ok(d["setback"]):
         off, sb = saving(d["off"]), saving(d["setback"])
+        lo, hi = nice_floor(min(off["p5"], sb["p5"])), nice_ceil(max(off["p95"], sb["p95"]))
         cards.append(dict(
-            id="day-away", title="출근할 때 꺼야 해요, 켜둬야 해요?",
-            answer=f"평일 낮(9–18시)에 끄면 겨울 난방이 약 {n0(off['median'])}% 줄어요. "
-                   f"2–3℃만 낮추면 약 {n0(sb['median'])}%. 바닥에 열이 남아 있어서 효과가 작아요.",
-            stat=dict(value=n0(off["median"]), unit="% 감소", range=f"범위 {span(off, unit='%')}", note="겨울 전체"),
-            bars=[bar(off, 0, nice_ceil(max(off["p95"], sb["p95"])), label="끄기", unit="%"),
-                  bar(sb, 0, nice_ceil(max(off["p95"], sb["p95"])), label="2–3℃ 낮추기", unit="%")],
-            chips=evidence_chips(d["evidence"]),
-            details=["평일 9–18시 설정을 10℃(끄기) 또는 2.5℃ 낮춤으로 바꿔 겨울 전체를 다시 계산했습니다.",
-                     "마곡에서 낮에 집이 비는 세대의 난방량은 상시 재실 세대와 같거나 4.5% 적었습니다(방향 일치).",
-                     f"지금 표본 중 {n0(d['already'] * 100)}%는 이미 낮에 끄거나 낮추는 가구로 뽑혔습니다."],
-            caveat=ask, **short("출근할 때 끄기", "겨울 난방", off["median"])))
-        ranking.append(("day-away", "평일 낮 끄기", off))
+            id="day-away", title="평일 낮에 난방을 줄이면 어떻게 될까요?",
+            answer="평일 9–18시에 설정을 바꾼 모의 계산이에요. 음수는 난방이 늘어난 경우예요.",
+            stat=dict(value=n0(off["median"]), unit="% 절감률", range=f"범위 {span(off, unit='%')}", note="10℃ 설정"),
+            bars=[bar(off, lo, hi, label="끄기 가정(10℃)", unit="%"),
+                  bar(sb, lo, hi, label="2.5℃ 낮추기", unit="%")],
+            chips=[chip("model")],
+            details=["평일 낮에만 설정을 바꾸고 겨울 전체 난방열을 비교했어요.",
+                     f"비교 전부터 낮에 끄거나 낮추는 조건이 {n0(d['already'] * 100)}%였어요."],
+            caveat="마곡에서 낮에 집을 비우는 세대의 오후 난방은 모델만큼 줄지 않았어요. 실제 조작 효과는 모릅니다. " + ask,
+            **short("평일 낮 난방", "실측과 차이가 있어 참고용으로만 봐주세요")))
+        ranking.append(("day-away", "평일 낮 10℃ 가정", off))
+    else:
+        unavailable("day-away", "평일 낮 난방")
 
     sp = c["setpoint"]
+    bd = saving(sp["building"]) if ok(sp["building"]) else None
     if ctl == "valve":
         cards.append(_not_here("setpoint", "설정온도를 1도 낮추면 얼마나 줄어요?", "설정온도 1도 낮추기"))
-    else:
-        bd = saving(sp["building"])
-        lt, lt2 = sp["living_room_t"], sp["living_room_t_after"]
-        # Lead with the whole-building saving: it matches the literature and is a floor for "only us" (which can only
-        # add heat from the neighbours). The "only us" number is not shown: in the Magok neighbour check the model
-        # overstated the coupling to the unit below (docs/magok-neighbour-results.md, rule "모델 과대").
+    elif not air_control:
+        unavailable("setpoint", "설정온도 1도 낮추기", unsupported)
+    elif bd is not None:
         cards.append(dict(
-            id="setpoint", title="설정온도를 1도 낮추면 얼마나 줄어요?",
-            answer=f"적어도 약 {n0(bd['median'])}% 줄어요. 건물 전체가 함께 낮출 때의 값이에요. "
-                   "우리 집만 낮추면 위아래 이웃에게서 열이 더 들어와서 이보다 더 줄어요.",
-            stat=dict(value=n0(bd["median"]), unit="% 감소", range=f"범위 {span(bd, unit='%')}",
+            id="setpoint", title="모두가 설정온도를 1도 낮추면요?",
+            answer="이웃도 우리 집과 같은 생활을 하고 온도를 함께 1도 낮추는 경우의 겨울 난방열을 계산했어요.",
+            stat=dict(value=n0(bd["median"]), unit="% 절감률", range=f"범위 {span(bd, unit='%')}",
                       note="건물 전체가 낮출 때"),
-            bars=[bar(bd, 0, nice_ceil(bd["p95"]), label="건물 전체", unit="%")],
+            bars=[bar(bd, nice_floor(bd["p5"]), nice_ceil(bd["p95"]), label="건물 전체", unit="%")],
             chips=evidence_chips(sp["evidence"]),
-            details=[f"거실 겨울 평균 온도는 약 {n1(lt['median'])}℃에서 {n1(lt2['median'])}℃가 됩니다.",
-                     "건물 전체 값은 선행연구의 1℃당 8.5%와 같은 크기입니다. 우리 집만 낮출 때의 절감은 이보다 항상 큽니다.",
-                     "우리 집만 낮출 때 얼마나 더 주는지는 숫자로 말하지 않아요. 마곡 실측에서 윗집이 난방을 안 할 때의 "
-                     "영향은 모델과 맞았지만, 아랫집 쪽 영향은 모델이 실제보다 크게 냈습니다."],
-            caveat=" ".join(x for x in ("우리 집만 낮출 때 더 줄어드는 몫은 이웃 열에 기대는 절감이에요.", ask) if x),
-            **short("설정온도 1도 낮추기", "겨울 난방 · 우리 집만이면 더 줄어요", bd["median"])))
-        ranking.append(("setpoint", "설정온도 1도 낮추기", bd))
+            details=["우리 집만 낮출 때는 이웃과 오가는 열이 달라져요. 마곡 계량 자료와 비교해 보니 "
+                     "모델이 아랫집의 영향을 실제보다 크게 계산했어요."],
+            caveat="우리 집만 바꾸면 얼마나 줄어들지는 알 수 없어요. " + ask,
+            **short("설정온도 1도 낮추기", "건물 전체가 함께 낮출 때", bd["median"])))
+        ranking.append(("setpoint", "건물 전체가 설정온도 1도 낮추기", bd))
+    else:
+        unavailable("setpoint", "설정온도 1도 낮추기")
 
     cr = c["close_room"]
-    if cr["applicable"] and ok(cr["effect"]):
+    if ans.get("room_control") == "no":
+        unavailable("close-room", "안 쓰는 방 밸브 잠그기", "방별 조절이 어려운 집이에요")
+    elif cr["applicable"] and ok(cr["effect"]):
         e = saving(cr["effect"])
-        gap = cr["gap_to_living"]["median"]
         room_t = cr["closed_room_t"]["median"]
-        gap_txt = "거실과 거의 차이가 없어요(이웃·옆방 열이 들어와서)" if gap < 0.75 else f"거실보다 {n0(gap)}℃쯤 낮아져요"
         cards.append(dict(
             id="close-room", title="안 쓰는 방 밸브를 잠그면요?",
-            answer=f"작은 방 하나를 더 잠그면 약 {n0(e['median'])}% 줄어요. 그 방은 겨울 평균 약 {n0(room_t)}℃로, {gap_txt}.",
-            stat=dict(value=n0(e["median"]), unit="% 감소", range=f"범위 {span(e, unit='%')}", note="겨울 전체"),
-            bars=[bar(e, 0, nice_ceil(e["p95"]), label="방 하나 더 잠그기", unit="%")],
+            answer=f"작은 방 하나를 더 잠근 조건에서 그 방의 겨울 평균 온도는 약 {n0(room_t)}℃로 계산됐어요.",
+            stat=dict(value=n0(e["median"]), unit="% 절감률", range=f"범위 {span(e, unit='%')}", note="겨울 전체"),
+            bars=[bar(e, nice_floor(e["p5"]), nice_ceil(e["p95"]), label="방 하나 더 잠그기", unit="%")],
             chips=evidence_chips(cr["evidence"]),
-            details=["작은 침실부터 하나 더 잠근 경우와 비교했습니다.",
-                     ("잠근 방에도 지나가는 배관에서 원래 출력의 10–20%가 새어 들어온다고 가정했습니다(근거 D). "
-                      "공급을 끊은 거실이 24℃를 유지한 실측(Lee 2014)이 정성적 근거입니다.")],
-            **short("안 쓰는 방 밸브 잠그기", "겨울 난방", e["median"])))
+            details=["작은 침실부터 하나 더 잠글 수 있는 경우만 비교했어요.",
+                     "밸브를 잠가도 지나가는 배관에서 원래 출력의 10–20%가 들어온다고 가정했어요. 실측 근거는 부족해요."],
+            caveat="방별로 난방을 조절할 수 있을 때의 추정이에요.",
+            **short("안 쓰는 방 밸브 잠그기", "방별 조절이 가능할 때 · 배관 열 가정", e["median"])))
         ranking.append(("close-room", "안 쓰는 방 하나 더 잠그기", e))
+    else:
+        unavailable("close-room", "안 쓰는 방 밸브 잠그기",
+                    "이미 두 방을 잠가 추가 비교가 어려워요" if not cr["applicable"] else "비교할 난방량이 부족해요")
 
     v = c["ventilation"]
     vent = None
+    habit = ans.get("vent", "")
     if v["applicable"] and ok(v["regular_vs_off"]):
         reg = saving(v["regular_vs_off"])
-        vent = dict(regular=reg, current=saving(v["current_vs_off"]) if ok(v["current_vs_off"]) else None)
+        current = saving(v["current_vs_off"]) if ok(v["current_vs_off"]) else None
+        vent = dict(regular=reg, current=current)
+        live = habit in ("short", "long") and current is not None
+        q = current if live else reg
+        label = "하루 2시간" if live and habit == "short" else "하루 8시간"
+        note = "이미 꺼져 있어요 · 8시간 가동과 비교" if habit == "never" else f"{label} 가동 대비 미가동"
         cards.append(dict(
-            id="ventilation", title="겨울에 환기장치 틀면 손해예요?",
-            answer=f"하루 8시간 넘게 켜는 집이 끄면 난방이 약 {n0(reg['median'])}% 줄어요. "
-                   "대신 실내 공기는 나빠질 수 있어요('환기' 탭 참고).",
-            stat=dict(value=n0(reg["median"]), unit="% 감소", range=f"범위 {span(reg, unit='%')}",
-                      note="8시간 이상 → 끄기"),
-            bars=[bar(reg, 0, nice_ceil(reg["p95"]), label="8시간 이상 → 끄기", unit="%")],
+            id="ventilation", title="환기장치가 난방에 미치는 영향은요?",
+            answer=("지금은 꺼져 있어 추가 절감이 없어요. " if habit == "never" else "")
+                   + f"{label} 켠 경우를 기준으로 전혀 켜지 않았을 때의 난방열 차이예요.",
+            stat=dict(value=n0(q["median"]), unit="% 절감률", range=f"범위 {span(q, unit='%')}", note=label + " 대비"),
+            bars=[bar(q, nice_floor(q["p5"]), nice_ceil(q["p95"]), label=label + " 대비 미가동", unit="%")],
             chips=evidence_chips(v["evidence"]),
-            details=["열교환형 환기장치의 실효 환기량 0.15–0.35회/h(0.5–0.7회/h × 열회수 후 남는 30–50%)를 썼습니다.",
-                     "설치 단지 사용률은 47.5%(2011 설문)입니다."],
-            caveat="'끄세요'라고 권하지 않아요. 공기질 손해와 함께 봐야 해요.",
-            **short("환기장치 덜 켜기", "겨울 난방 · 대신 공기는 나빠져요", reg["median"])))
-        if vent["current"] is not None:
-            ranking.append(("ventilation", "환기장치 끄기(지금 습관 대비)", vent["current"]))
+            details=["열회수 후 남는 환기 열손실을 시간당 0.15–0.35회 환기로 가정했어요.",
+                     "하루 1–3시간은 2시간, 8시간 이상은 8시간으로 계산해요."],
+            caveat="장치를 끄면 실내 공기가 나빠질 수 있어요. 환기 탭에서 공기질 변화도 함께 확인하세요.",
+            **short("환기장치와 난방", note, q["median"] if live else None)))
     else:
-        cards.append(dict(id="ventilation", title="겨울에 환기장치 틀면 손해예요?", applicable=False,
-                          reason=v.get("reason", "계산할 수 없어요"), **short("환기장치 덜 켜기", "해당 없음")))
+        unavailable("ventilation", "환기장치와 난방", v.get("reason", "비교할 난방량이 부족해요"))
 
     wd = c["windows"]
     if wd["applicable"] and ok(wd["effect"]):
@@ -298,65 +312,89 @@ def heat_cards(out: dict, answers: dict | None = None) -> dict:
         # 1990 era key (approved 1987.7-2000.12): the Seoul district-heating check found the model makes these homes
         # use 2.0x newer ones vs 1.32x measured (docs/seoul-dh-results.md D2a) -> state the original-window premise
         rest = wd.get("start") == "balcony"  # model-spec-v1.1 §10.2: balcony windows already done -> the rest
-        orig = out["home"]["year"] == 1990 and not rest
+        unknown = wd.get("start") == "unknown"
+        orig = unknown or (out["home"]["year"] == 1990 and not rest)
         details = ["바깥에 닿는 창의 열관류율을 교체 창 범위(1.3–2.7)로 바꿨습니다.",
                    "발코니를 확장하지 않은 집은 안쪽 창도 같이 바꾼 것으로 근사했습니다."]
         if rest:
             details[0] = "발코니 창은 이미 바꾼 것으로 두고, 나머지 바깥 창의 열관류율을 교체 창 범위(1.3–2.7)로 바꿨습니다."
-        if orig:
+        if orig and out["home"]["year"] == 1990:
             details.append("서울 지역난방 411단지의 2025년 1–2월 난방 요금으로 보면 1990년대 단지는 새 단지의 약 1.5배를 "
                            "썼습니다. 모델은 원래 창이면 2배로 봅니다. 이 %는 원래 창을 기준으로 한 값이라, 이미 창을 바꾼 "
                            "집에는 맞지 않습니다.")
         cards.append(dict(
             id="windows", title="샷시(창) 바꾸면 얼마나 줄어요?",
             answer=("나머지 창도 요즘" if rest else "창이 원래 창일 때, 요즘" if orig else "창을 요즘")
-                   + f" 복층 창으로 바꾸면 약 {n0(e['median'])}% 줄어요.",
-            stat=dict(value=n0(e["median"]), unit="% 감소", range=f"범위 {span(e, unit='%')}",
+                   + " 복층 창으로 바꾼 조건에서 겨울 난방열을 비교했어요.",
+            stat=dict(value=n0(e["median"]), unit="% 절감률", range=f"범위 {span(e, unit='%')}",
                       note="원래 창일 때 · 겨울 전체" if orig else "겨울 전체"),
-            bars=[bar(e, 0, nice_ceil(e["p95"]), label="창 교체", unit="%")], chips=evidence_chips(wd["evidence"]),
+            bars=[bar(e, nice_floor(e["p5"]), nice_ceil(e["p95"]), label="창 교체", unit="%")],
+            chips=evidence_chips(wd["evidence"]),
             details=details,
-            caveat="비용 회수 기간은 요금 환산이 아직 없어 말할 수 없어요.",
-            **short("창(샷시) 바꾸기", "겨울 난방 · 원래 창일 때" if orig else "겨울 난방", e["median"])))
-        ranking.append(("windows", "나머지 창 교체" if rest else "창 교체(원래 창일 때)" if orig else "창 교체", e))
+            caveat=("창 교체 여부를 몰라 원래 창에서 시작하는 예시만 계산했어요. " if unknown else "")
+                   + "요금과 비용 회수 기간은 추정하지 않아요.",
+            **short("나머지 창 바꾸기" if rest else "창(샷시) 바꾸기",
+                    "원래 창일 때의 예시" if unknown else "겨울 난방 · 원래 창일 때" if orig else "겨울 난방",
+                    None if unknown else e["median"])))
+        if not unknown:
+            name = "나머지 창 교체" if rest else "창 교체(원래 창일 때)" if orig else "창 교체"
+            ranking.append(("windows", name, e))
     else:
-        cards.append(dict(id="windows", title="샷시(창) 바꾸면 얼마나 줄어요?", applicable=False,
-                          reason=wd.get("reason", "계산할 수 없어요"), **short("창(샷시) 바꾸기", "해당 없음")))
+        unavailable("windows", "창(샷시) 바꾸기", wd.get("reason", "비교할 난방량이 부족해요"))
 
     cm = c["compare"]["vs_mid"]
     pos = out["home"]["position"]
     rows = []
-    for p in ("mid", "top", "low_ground"):
-        q = cm.get(p)
+    for p, q in cm.items():
         if ok(q):
             rows.append(dict(name=POSITION[p], value=f"{n1(q['median'])}배", range=span(q, n1, "배"), me=p == pos,
                              bar=bar(q, 0.5, nice_ceil(max(x["p95"] for x in cm.values() if ok(x)), 0.5), fmt=n1,
                                      unit="배", label=POSITION[p])))
     compare = dict(
-        id="compare", title="우리 집은 왜 이렇게 많이 나와요?",
-        answer="같은 동, 같은 생활에서 위치만 바꾸면 중간층 대비 이만큼 씁니다.", rows=rows,
+        id="compare", title="층 위치에 따라 난방량이 어떻게 달라지나요?",
+        answer="같은 동, 같은 생활에서 위치만 바꾼 계산이에요." if rows else "중간층의 기준 난방량이 작아 비교하기 어려워요.",
+        rows=rows,
         chips=[chip("model")],
         details=["최상층 비율은 마곡 실측 범위 안에 들었습니다.", "1층은 모델(약 1.1–1.3배)이 실측(1.50배)보다 낮게 냅니다."],
         caveat="1층은 실제로 더 클 수 있어요." if pos.startswith("low") else "",
         name="층에 따라 다른 난방", sub="중간층과 비교",
-        value=next((r["value"] for r in rows if r["me"]), ""))
-    # Biggest saving first; questions that do not apply to this home go last.
-    cards.sort(key=lambda c: -c.get("effect", -1.0))
+        value=next((r["value"] for r in rows if r["me"]), "비교 어려움"))
+    # Keep an index for consumers of the older view model. The page groups scenarios by premise.
+    cards.sort(key=lambda card: not card.get("applicable", True))
+    groups = [
+        ("난방 습관을 바꾼다면", ("setpoint", "close-room", "day-away")),
+        ("설비와 창 비교", ("ventilation", "windows")),
+        ("마곡 계량 자료에서 본 차이", ("away-days",)),
+    ]
+    by_id = {card["id"]: card for card in cards}
+    sections = [(title, [by_id[key] for key in keys]) for title, keys in groups]
+    pair = c.get("room_vs_day")
+    uncertain = (ok(pair) and pair["p5"] <= 0 <= pair["p95"]
+                 and all(by_id[key].get("applicable", True) for key in ("close-room", "day-away")))
+    for key, q in (("setpoint", sp["building"]), ("day-away", d["off"]), ("close-room", cr["effect"]),
+                   ("windows", wd.get("effect"))):
+        card = by_id[key]
+        if card.get("applicable", True) and ok(q) and "n" in q:
+            card["details"].append(f"전체 {out['n']}개 조건 중 비교 가능한 {q['n']}개로 계산했어요.")
+    for card in cards:
+        if card.get("effect") is not None and card["id"] != "away-days":
+            card["caption_short"] = "절감률"
 
+    ranking = [item for item in ranking if round(item[2]["median"]) > 0]
     ranking.sort(key=lambda r: -r[2]["median"])  # may be empty: a valve-only home with no other lever
     lo = nice_floor(min((r[2]["p5"] for r in ranking), default=0.0))
     hi = nice_ceil(max((r[2]["p95"] for r in ranking), default=0.0))
     rank_rows = [dict(anchor=a_, name=nm, bar=bar(q, lo, hi, label=nm, unit="%"), value=f"{n0(q['median'])}%",
                       range=span(q, unit="%")) for a_, nm, q in ranking]
     tips = []
-    top = next(((a_, nm, q) for a_, nm, q in ranking if a_ != "ventilation"), None)  # the ventilator is a trade-off
-    if top:
-        premise = (top[0] == "windows" and out["home"]["year"] == 1990  # docs/seoul-dh-results.md D2a
-                   and c["windows"].get("start") != "balcony")
-        tips.append(dict(kind="heat", href=f"#{top[0]}", title="창 교체" if premise else top[1], tier=tier(top[2]["median"]),
-                         detail="겨울 난방 · 원래 창일 때" if premise else "겨울 난방",  # the row shows it as the note below
-                         effects=[gain("이번 겨울 난방 에너지를 지금보다", f"{n0(top[2]['median'])}%", "아껴요",
-                                       "지금 창이 원래 창일 때의 값이에요" if premise else "")]))
-    return dict(cards=cards, compare=compare, ranking=rank_rows, vent=vent, n=out["n"], n_low=out["n_low_base"],
+    # A collective estimate can be a reference, never a personal saving or a guaranteed minimum.
+    if (ctl == "own" and air_control and bd is not None and bd["p5"] > 0 and round(bd["median"]) > 0
+            and sp["building"].get("n", out["n"]) == out["n"]):
+        tips.append(dict(kind="heat", href="#setpoint", title="설정온도 1도 낮추기",
+                         detail="건물 전체가 함께 낮출 때 · 모델 추정", value=f"{n0(bd['median'])}%",
+                         tier=tier(bd["median"]), effects=[gain("건물 전체가 함께 낮추면 난방 에너지가",
+                         f"{n0(bd['median'])}%", "줄어들 것으로 추정해요", "건물 전체 기준이에요")]))
+    return dict(cards=cards, sections=sections, uncertain=uncertain, compare=compare, ranking=rank_rows, vent=vent, n=out["n"], n_low=out["n_low_base"],
                 tips=tips, bill=scope.bill_note(ans),
                 control=_control_view(ans))  # no total kWh/m2: out of range in the Magok check, % only (model-spec-v1 §6)
 
@@ -367,7 +405,8 @@ def _co2_bar(q, label, top, me=False):
                 verdict=verdict(q, CO2_LIMIT), name=label, me=me)
 
 
-VENT_TEXT = {"never": "안 켬", "short": "하루 1–3시간", "long": "하루 8시간 이상", "": "평균 분포"}
+VENT_TEXT = {"absent": "장치 없음", "never": "안 켬", "short": "하루 2시간 가정", "long": "하루 8시간 가정",
+             "": "설치와 사용 시간 가정"}
 
 
 def air_cards(res: dict, answers: dict) -> dict:
@@ -376,64 +415,67 @@ def air_cards(res: dict, answers: dict) -> dict:
     tradeoffs: list[dict] = []
     tips: list[dict] = []
     door, vent, airing = answers.get("door", ""), answers.get("vent", ""), answers.get("airing", "")
-    hood, stove, humid = answers.get("hood", ""), answers.get("stove", ""), answers.get("humidifier", "")
-    who = "1p" if answers.get("master_sleepers") == "1" else "2p"
-    who_txt = "1명이 잘 때" if who == "1p" else "2명 이상이 잘 때"
-
-    # A. bedroom door at night
-    qc, qo = m.get(f"wake_co2_door_closed_{who}"), m.get(f"wake_co2_door_open_{who}")
+    hood, stove = answers.get("hood", ""), answers.get("stove", "")
+    # The run already conditions on sleepers. Use every draw, including single-person homes.
+    qc, qo = m.get("wake_co2_door_closed"), m.get("wake_co2_door_open")
+    vent_text = VENT_TEXT[vent] if res.get("mech_installed") or vent else "연식으로 미설치 가정"
     if ok(qc) and ok(qo):
         top = nice_ceil(max(qc["p95"], qo["p95"], 1600), 500)
         rows = [_co2_bar(qc, "문 닫고 잘 때", top, door == "closed"), _co2_bar(qo, "문 열고 잘 때", top, door == "open")]
         vc, vo = rows[0]["verdict"]["key"], rows[1]["verdict"]["key"]
         if vc == "over":
-            ans = "문을 닫고 자면 아침 안방 CO₂가 1,000ppm을 넘어요. "
+            ans = "문을 닫고 잘 때 아침 안방 CO₂ 추정 범위가 1,000ppm 위예요. "
         elif vc == "mixed":
             ans = "문을 닫고 자면 아침 안방 CO₂가 1,000ppm을 넘을 수 있어요. 집마다 달라요. "
         else:
             ans = "문을 닫고 자도 아침 안방 CO₂는 1,000ppm 아래예요. "
-        ans += {"over": "문을 열어도 넘어요.", "mixed": "문을 열면 내려가지만, 1,000 아래인지는 집마다 달라요.",
+        ans += {"over": "문을 열어도 넘어요.", "mixed": "문을 열 때도 1,000ppm 아래인지는 집마다 달라요.",
                 "under": "문을 열면 1,000 아래로 내려가요."}[vo]
-        if door != "open" and vc != "under" and qo["median"] < qc["median"]:
+        if door == "closed" and vc == "over" and vo == "under":
             pct = down(qc["median"], qo["median"])
             tips.append(dict(kind="air", href="#door", title="잘 때 안방 문 열어 두기", tier=tier(pct),
                              effects=[gain("아침 안방 CO₂가 닫을 때보다", f"{n0(pct)}%", "줄어 덜 답답해요", co2_note(qc, qo, "열"))]))
         out.append(dict(
             id="door", title="잘 때 안방 문 닫아도 되나요?", answer=ans, rows=rows,
-            note=f"환기장치는 지금 습관({VENT_TEXT[vent]}) 그대로예요. 환기장치를 켜고 끈 비교는 '환기' 탭에 있어요.",
+            note=f"환기장치 조건은 두 경우 모두 같아요({vent_text}).",
             chips=[chip("draft"), chip("assumption")],
-            details=[f"안방에 {who_txt}의 아침(기상 시각) CO₂ 중앙값입니다. 환기장치는 지금 습관대로 둡니다.",
+            details=["안방 기상 시각의 CO₂ 중앙값이에요. 수면 인원 미응답 시 1인 가구는 1명, 나머지는 2명으로 계산해요.",
                      "닫힌 문 틈으로 오가는 공기 0–30 m³/h는 근거가 없는 값(D)입니다. 이 값이 결론을 가장 크게 좌우합니다.",
-                     "1,000ppm은 다중이용시설 기준을 참고한 선입니다. 주택에는 법정 기준이 없습니다."],
+                     "여기서는 1,000ppm을 비교용 참고선으로 사용해요."],
             measure="CO₂ 측정기를 안방에 하루 두면 우리 집이 어느 쪽인지 바로 알 수 있어요.",
             name="잘 때 안방 문",
             sub={"over": "닫고 자면 아침 CO₂가 기준을 넘어요", "mixed": "닫고 자면 기준을 넘을 수 있어요",
-                 "under": "닫고 자도 괜찮아요"}[vc]))
+                 "under": "닫고 잘 때 아침 CO₂ 추정 범위가 참고선 아래예요"}[vc]))
 
     # B. ventilator trade-off
     qv0, qv8, hv = m.get("wake_co2_vent_off"), m.get("wake_co2_vent_night"), m.get("heat_vent_night_vs_off")
     if res.get("mech_installed") and ok(qv0) and ok(qv8):
-        top = nice_ceil(max(qv0["p95"], qv8["p95"], 1600), 500)
+        current = m.get("wake_co2_base")
+        top = nice_ceil(max(qv0["p95"], qv8["p95"], current["p95"] if ok(current) else 0, 1600), 500)
         heat = change(hv) if ok(hv) else None
+        vent_rows = [_co2_bar(qv0, "끔", top, vent == "never")]
+        if vent == "short" and ok(current):
+            vent_rows.append(_co2_bar(current, "2시간 켬", top, True))
+        vent_rows.append(_co2_bar(qv8, "밤 8시간 켬", top, vent == "long"))
+        vent_effects = [gain("아침 안방 CO₂가 안 켤 때보다", f"{n0(down(qv0['median'], qv8['median']))}%", "줄어요")]
+        heat_effects = [cost("미가동 대비 겨울 난방 에너지", f"{n0(abs(heat['median']))}%")] if heat else []
         tradeoffs.append(dict(
+            effects=vent_effects + heat_effects,
             id="vent-tradeoff", title="환기장치: 난방과 공기", lever="밤 11시부터 8시간 켜기 vs 끄기",
             heat=dict(value=f"{signed(heat['median'])}%", range=span(heat, n0, "%"),
                       bar=bar(heat, nice_floor(heat["p5"], 5), nice_ceil(heat["p95"], 5), label="난방 변화", unit="%"))
             if heat else None,
-            rows=[_co2_bar(qv0, "끔", top, vent == "never"), _co2_bar(qv8, "밤 8시간 켬", top, vent == "long")],
-            note="아침 안방 CO₂(지금 문 습관 기준)",
-            name="자는 동안 환기장치 켜기",
-            sub=f"공기는 좋아지고 난방은 {signed(heat['median'])}%" if heat else "아침 안방 CO₂",
-            effects=[gain("아침 안방 CO₂가 안 켤 때보다", f"{n0(down(qv0['median'], qv8['median']))}%", "줄어 덜 답답해요")]
-            + ([cost("겨울 난방 에너지", f"{n0(abs(heat['median']))}%")] if heat else [])))
-        if vent in ("never", "short", "") and verdict(qv0, CO2_LIMIT)["key"] != "under" and qv8["median"] < qv0["median"]:
-            pct = down(qv0["median"], qv8["median"])
-            # a cost in heat: only a clear case (over the line now, under it after) earns a place on the home
-            clear = verdict(qv0, CO2_LIMIT)["key"] == "over" and verdict(qv8, CO2_LIMIT)["key"] == "under"
-            tips.append(dict(kind="air", href="#vent-tradeoff", title="잘 때 환기장치(전열교환기) 켜기", tier=tier(pct),
-                             home=clear or not heat,
-                             effects=[gain("아침 안방 CO₂가 안 켤 때보다", f"{n0(pct)}%", "줄어 덜 답답해요", co2_note(qv0, qv8, "켜"))]
-                             + ([cost("겨울 난방 에너지", f"{n0(abs(heat['median']))}%")] if heat else [])))
+            rows=vent_rows,
+            note="아침 안방 CO₂ · 난방 변화는 미가동 대비 8시간 가동 기준",
+            name="자는 동안 환기장치",
+            sub=f"미가동 대비 8시간 가동 시 난방 {signed(heat['median'])}%" if heat else "아침 안방 CO₂"))
+        if (vent in ("never", "short") and ok(current) and verdict(current, CO2_LIMIT)["key"] == "over"
+                and verdict(qv8, CO2_LIMIT)["key"] == "under"):
+            pct = down(current["median"], qv8["median"])
+            tips.append(dict(kind="air", href="#vent-tradeoff", title="자는 동안 환기장치 8시간 켜기",
+                             effects=[gain("아침 안방 CO₂가 지금 습관보다", f"{n0(pct)}%", "줄어요",
+                                           co2_note(current, qv8, "켜"))] + heat_effects,
+                             detail="지금 습관 대비 아침 안방 CO₂ 추정치", value=f"{n0(pct)}%", tier=tier(pct)))
 
     # C. airing
     rows = []
@@ -477,18 +519,15 @@ def air_cards(res: dict, answers: dict) -> dict:
                     bar=bar(q, 10, top, kind="air", limit=PM_LIMIT, log=True, label=f"{label} {hl}", unit="µg/㎥")))
     if groups:
         grill = groups.get("구이", [])
-        ans = "구이·볶음을 할 때는 후드를 켜고, 요리 뒤 창을 여세요."
-        if len(grill) > 1 and grill[0]["verdict"]["key"] == "over" and grill[1]["verdict"]["key"] == "over":
-            ans = ("구이는 후드를 켜도 거실 미세먼지가 기준을 넘어요. 후드를 켜고, 요리 뒤 창을 여세요. "
-                   "요리 직후 실내는 수백 µg/㎥라서 바깥이 '나쁨'이어도 여는 쪽이 나아요.")
-        if len(grill) > 1 and hood != "always":
+        ans = "조리 종류와 후드 사용에 따라 거실 미세먼지 최고값이 달라져요. 창을 열 때는 바깥 농도도 확인하세요."
+        if (len(grill) == 2 and hood == "never" and answers.get("grill") not in (None, "", "0")
+                and grill[0]["verdict"]["key"] == "over" and grill[1]["verdict"]["key"] != "mixed"
+                and grill[1]["q"]["median"] < grill[0]["q"]["median"]):
             pct = down(grill[0]["q"]["median"], grill[1]["q"]["median"])
-            tips.append(dict(kind="air", href="#cooking", title="구이·볶음 때 후드 켜기", tier=tier(pct),
-                             effects=[gain("요리할 때 거실 미세먼지가 안 켤 때보다", f"{n0(pct)}%", "줄어요")]))
-        elif hood == "always" and mins("grill", "hood_window"):
-            tips.append(dict(kind="air", href="#cooking", title="요리 뒤 창 10분 열기",
-                             effects=[gain("거실 미세먼지가 높은 시간이",
-                                           f"{mins('grill', 'hood_always')} → {mins('grill', 'hood_window')}", "으로 줄어요")]))
+            tips.append(dict(kind="air", href="#cooking", title="구이 때 후드 켜기",
+                             detail="거실 미세먼지 최고값 추정" + (" · 켜도 참고선 초과" if
+                                     grill[1]["verdict"]["key"] == "over" else ""),
+                             value=f"{n0(pct)}%", tier=tier(pct)))
         boil = m.get("pm_peak_boil_hood_never")
         out.append(dict(
             id="cooking", title="요리할 때 후드와 창문", answer=ans, groups=groups,
@@ -499,8 +538,8 @@ def air_cards(res: dict, answers: dict) -> dict:
                      "국내 시험(66㎡ 단위세대) 최고값 1,130–2,400 µg/㎥, 후드 제거율 88–93%와 방향이 같습니다.",
                      "구이 방출량 상한(삼겹살 배출계수)은 무게 기준을 확인하지 못했습니다."],
             name="요리할 때 후드",
-            sub=("구이는 후드를 켜도 기준을 넘어요. 요리 뒤 창을 여세요"
-                 if len(grill) > 1 and grill[1]["verdict"]["key"] == "over" else "후드를 켜면 거실 미세먼지가 크게 줄어요")))
+            sub=("구이는 후드를 켜도 최고값이 참고선을 넘어요"
+                 if len(grill) > 1 and grill[1]["verdict"]["key"] == "over" else "조리 종류별 미세먼지 최고값 비교")))
 
     # E. gas vs induction
     qg, qi = m.get("dinner_co2_peak_gas"), m.get("dinner_co2_peak_induction")
@@ -509,14 +548,14 @@ def air_cards(res: dict, answers: dict) -> dict:
         rows = [_co2_bar(qg, "가스레인지", top, stove == "gas"), _co2_bar(qi, "인덕션", top, stove == "induction")]
         out.append(dict(
             id="stove", title="가스레인지는 공기에 얼마나 영향을 주나요?",
-            answer=("가스레인지는 저녁 요리만으로 거실 CO₂를 1,000ppm 넘게 올려요."
+            answer=("가스레인지를 쓰는 조건에서 저녁 거실 CO₂ 최고값이 1,000ppm을 넘어요. 사람의 호흡도 포함해요."
                     if rows[0]["verdict"]["key"] == "over" else
                     "가스레인지는 저녁 요리 때 거실 CO₂를 인덕션보다 높여요."),
             rows=rows, chips=[chip("draft")],
             details=["저녁 18–20시 거실 CO₂ 최고값입니다. 가스 연소는 kW당 CO₂ 0.100 m³/h(도시가스 조성에서 계산).",
                      "후드가 연소 가스를 얼마나 빨아들이는지는 잰 값이 없어(D) 요리 미세먼지와 같은 범위로 뒀습니다."],
             name="가스레인지와 공기",
-            sub=("저녁 요리만으로 거실 CO₂가 기준을 넘어요" if rows[0]["verdict"]["key"] == "over"
+            sub=("가스 사용 시 저녁 거실 CO₂ 최고값이 참고선을 넘어요" if rows[0]["verdict"]["key"] == "over"
                  else "인덕션보다 거실 CO₂가 높아요")))
 
     # F. bad outdoor air days
@@ -531,12 +570,12 @@ def air_cards(res: dict, answers: dict) -> dict:
             id="bad-air", title="미세먼지 나쁜 날 환기해도 되나요?",
             answer=(f"창을 닫아 두면 실내는 바깥의 약 {n0(io['median'] * 100)}%"
                     f"({n0(io['p5'] * 100)}–{n0(io['p95'] * 100)}%)예요. "
-                    "요리 뒤에는 바깥이 나빠도 창을 여는 쪽이 나아요."),
+                    "실내에서 요리를 하는 시간에는 이 비율을 적용하기 어려워요."),
             rows=rows, chips=[chip("draft")],
             details=["새벽 3–5시 안방(실내 발생 없음)의 실내/바깥 비율입니다.",
                      "바람과 굴뚝 효과에 따른 유입 변화는 모델에 없습니다. 고농도 날은 대개 바람이 약해 조금 과대일 수 있습니다."],
             measure="'나쁨'인 날 우리 집 실내가 기준을 넘는지는 집마다 달라요. 측정기로 확인하는 게 가장 정확해요.",
-            name="미세먼지 나쁜 날", sub=f"창을 닫으면 실내는 바깥의 {n0(io['median'] * 100)}%예요"))
+            name="미세먼지 나쁜 날", ratio=f"{n0(io['median'] * 100)}%", sub=f"창을 닫으면 실내는 바깥의 {n0(io['median'] * 100)}%예요"))
 
     # G. humidifier target
     rows = []
@@ -544,32 +583,20 @@ def air_cards(res: dict, answers: dict) -> dict:
                      ("humid_60", "60%까지")):
         rh, risk, cond = m.get(f"master_rh_{v}"), m.get(f"mould_risk_share_{v}"), m.get(f"condensation_day_share_{v}")
         if ok(rh) and isinstance(risk, (int, float)):
-            rows.append(dict(name=label, rh=f"{n0(rh['median'])}%", rh_range=span(rh, unit="%"), rh_mid=rh["median"],
-                             risk=f"{n0(risk * 100)}%", risk_raw=risk,
-                             cond=f"{n0(cond['median'] * 100)}%" if ok(cond) else "",
-                             cond_raw=cond["median"] if ok(cond) else 0.0))
+            rows.append(dict(name=label, key=v, rh=f"{n0(rh['median'])}%", rh_range=span(rh, unit="%"),
+                             risk=f"{n0(risk * 100)}%", cond=f"{n0(cond['median'] * 100)}%" if ok(cond) else "자료 없음",
+                             cond_range=span(change(cond), unit="%") if ok(cond) else ""))
     if rows:
-        # safe = few samples at the mould limit AND condensation on cold spots on fewer than 1 day in 10
-        safe = [r for r in rows if r["risk_raw"] < 0.05 and r["cond_raw"] < 0.1]
         old = res.get("tdr", [0, 0])[1] > 0.26
-        if safe:
-            ans = (f"우리 집 연식에서는 '{safe[-1]['name']}'가 한계예요. 그보다 올리면 차가운 모서리나 창에 "
-                   "물이 맺히는 날이 크게 늘어요.")
-        else:
-            ans = "가습을 하지 않아도 차가운 모서리에 곰팡이나 결로 위험이 있는 표본이 있어요."
-        # no "이번 겨울" row for humidity: the today card gives the evidenced mould limit (ISO 13788); the
-        # condensation share behind "가습 안 함이 한계" rests on a D-grade threshold, so it stays in this card only
-        if rows[0]["rh_mid"] < 30:
-            ans += f" 가습을 안 하면 안방 평균 습도는 약 {rows[0]['rh']}로 건조한 편이에요."
+        ans = "같은 습도에서도 벽과 창의 온도에 따라 결로가 달라져요. 아래 범위만으로 안전한 상한을 정할 수 없어요."
         out.append(dict(
             id="humidity", title="가습은 몇 %까지 해도 되나요?", answer=ans,
             table=rows, chips=[chip("draft"), chip("assumption")],
             details=[f"모서리 표면 온도는 결로 설계기준의 온도차이비율(TDR {res['tdr'][0]}–{res['tdr'][1]})로 계산했습니다.",
-                     "곰팡이 위험: 1월 평균 표면 상대습도 80% 이상(ISO 13788)인 표본 비율입니다.",
-                     "결로일: 차가운 곳에 하루 10g 넘게 물이 맺히는 날의 비율(중앙값)입니다. 10g 기준은 근거 없는 값(D)입니다.",
-                     "건조 기준 30%도 법정·표준 근거가 없는 참고값(D)입니다.",
-                     "2014년 이전 단지의 TDR은 근거 없는 범위(D)입니다." if old else
-                     "2014년 이후 500세대 이상 단지는 결로 설계기준 값을 썼습니다."],
+                     "곰팡이 위험은 1월 안방 평균 표면 상대습도가 80% 이상인 계산 조건의 비율이에요.",
+                     "집 전체에서 하루 10g 이상 물이 맺힌 날의 비율이에요. 괄호는 5–95백분위 범위예요. 10g은 가정입니다.",
+                     "이 승인 시기에는 표면 온도를 넓은 범위로 가정했어요." if old else
+                     "표면 온도는 결로 설계기준을 참고해 계산했어요."],
             name="가습은 어디까지",
-            sub=f"우리 집은 {safe[-1]['name']}가 안전해요" if safe else "가습하지 않아도 곰팡이 위험이 있어요"))
+            sub="가습 목표별 습도와 결로 발생일 범위"))
     return dict(cards=out, tradeoffs=tradeoffs, tips=tips)

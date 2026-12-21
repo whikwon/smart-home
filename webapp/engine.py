@@ -19,13 +19,13 @@ from pathlib import Path
 from . import complexes
 from . import floorplan
 from .plan import clean_windows
-from .questions import BY_KEY, QUESTIONS, UNKNOWN, era_from_built, parse_built
+from .questions import BY_KEY, NON_ROOM_TEMPERATURE, QUESTIONS, UNKNOWN, era_from_built, parse_built
 
 log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "runs" / "webapp"
 HEAT_KEYS = ("era", "area", "position", "end_unit", "extended", "window_replaced",
-             "comfort", "vent", "closed_rooms", "mode", "people", "curtain")
+             "comfort", "vent", "room_control", "closed_rooms", "mode", "people", "curtain")
 AIR_KEYS = HEAT_KEYS + ("master_sleepers", "door", "airing", "stove", "hood", "grill", "laundry", "humidifier")
 PLAN_RUN_KEYS = ("facing", "bays", "master", "windows", "plan")  # the drawing and window advice only (webapp/plan.py)
 SCOPE_KEYS = ("heating", "control", "area_m2", "shape")  # cards and fit notes only (webapp/scope.py); not engine inputs
@@ -34,7 +34,7 @@ VENT_USE = {"never": 0.0, "short": 2 / 24, "long": 8 / 24}  # middle of 1-3 h; "
 # window answer -> spec_v1.Home.window_state (model-spec-v1.1 §10, switched on alone over v1.0 on 2026-12-11)
 WINDOW_STATE = {"no": "original", "full": "full", "balcony": "balcony", "yes": "replaced", UNKNOWN: "unknown"}
 # part results are cached by answers; the tag makes results from an older engine recompute
-ENGINE_TAG = "v1.0+v1.1§10"
+ENGINE_TAG = "v1.0+v1.1§10-guide2"
 
 
 class InputError(ValueError):
@@ -110,12 +110,19 @@ def to_engine(a: dict[str, str]):
     from airlab import iaq_v0 as q
     from airlab import spec_v1 as s
 
-    year = int(a["era"])
+    # The app splits the 2003 envelope era at the ventilation change (model-spec-v1 §2.5).
+    year = 2003 if a["era"] == "2006" else int(a["era"])
+    installed = a["vent"] != "absent" if a["vent"] else int(a["era"]) >= 2006
     extended = _tri(a["extended"])
     home = s.Home(area=float(a["area"]), year=year, position=a["position"],
                   extended=year >= 2009 if extended is None else extended,
-                  end_unit=a["end_unit"] == "yes", window_state=WINDOW_STATE[a["window_replaced"]])
-    hh = s.Household(comfort=a["comfort"] or None, closed_rooms=_int(a["closed_rooms"]), mode=a["mode"] or None,
+                  end_unit=a["end_unit"] == "yes", window_state=WINDOW_STATE[a["window_replaced"]],
+                  ventilator=installed)
+    comfort = None if a["comfort"] in NON_ROOM_TEMPERATURE else a["comfort"] or None
+    closed = _int(a["closed_rooms"])
+    if closed is None and a.get("room_control") == "no":
+        closed = 0
+    hh = s.Household(comfort=comfort, closed_rooms=closed, mode=a["mode"] or None,
                      vent_use=VENT_USE.get(a["vent"]), people=_int(a["people"]), curtain=_tri(a["curtain"]))
     airing = None
     if a["airing"]:
@@ -144,11 +151,9 @@ def run_heat(a: dict[str, str]) -> dict:
 
 def run_air(a: dict[str, str]) -> dict:
     from airlab import iaq_v0
-    from airlab import spec_v1 as s
-
     home, hh, habits = to_engine(a)
     m = iaq_v0.metrics(iaq_v0.run_home(home, hh=hh, habits=habits))
-    return dict(metrics=m, mech_installed=bool(s.era_ranges(home.year)["mech_installed"]),
+    return dict(metrics=m, mech_installed=home.has_ventilator,
                 tdr=list(iaq_v0.tdr_range(home.year)))
 
 
@@ -244,4 +249,16 @@ class Engine:
 
 
 def unanswered_priority(a: dict[str, str]) -> list:
-    return [q for q in QUESTIONS if q.priority and a.get(q.key, UNKNOWN) == UNKNOWN]
+    # Order by applicability, not a promise that every answer narrows the interval.
+    first = ["window_replaced", "vent"] if int(a["era"]) < 2009 else ["vent"]
+    valve = a.get("heating") == "central" and a.get("control") == "valve"
+    if not valve:
+        first.append("comfort")
+    if a.get("people") != "1":
+        first.append("master_sleepers")
+    keys = first + [q.key for q in QUESTIONS if q.priority]
+    if valve or a.get("comfort") in NON_ROOM_TEMPERATURE:
+        keys.remove("mode")
+    if a.get("room_control") == "no":
+        keys.remove("closed_rooms")
+    return [BY_KEY[k] for k in keys if not a.get(k)]

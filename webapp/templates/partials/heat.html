@@ -1,6 +1,5 @@
 {% from "macros.html" import card_row, card_sheet %}
 {% if heat %}
-  {# Rows are already in order of effect (cards.py), so the list is the ranking. #}
   <section class="section" aria-labelledby="heat-cards" data-panel="heat">
     <h2 id="heat-cards" class="visually-hidden">난방</h2>
     {% if heat.control %}
@@ -16,10 +15,18 @@
         </div>
       </form>
     {% endif %}
-    <ul class="list" role="list">
-      {% for c in heat.cards %}{{ card_row("heat", c) }}{% endfor %}
-      {{ card_row("compare", heat.compare) }}
-    </ul>
+    {% for title, items in heat.sections %}
+      <h3 class="section__title">{{ title }}</h3>
+      <ul class="list" role="list">
+        {% for c in items %}{{ card_row("heat", c) }}{% endfor %}
+      </ul>
+      {% if loop.first and heat.uncertain %}
+        <p class="footnote">방 밸브 잠그기와 평일 낮 난방 줄이기는 계산 조건에 따라 순서가 바뀌어 우열을 가리기 어려워요.</p>
+      {% endif %}
+    {% endfor %}
+    <h3 class="section__title">같은 동의 층별 비교</h3>
+    <ul class="list" role="list">{{ card_row("compare", heat.compare) }}</ul>
+    {% if heat.n_low %}<p class="footnote">기본 난방량이 너무 작은 조건 {{ heat.n_low }}개는 우리 집 절감률 비교에서 제외했어요.</p>{% endif %}
     <p class="footnote">{{ heat.bill }}</p>
   </section>
   <div class="sheets">

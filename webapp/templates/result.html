@@ -17,17 +17,16 @@
       <div class="callout callout--warn" role="note">
         <span class="callout__title">계산 기준과 다른 점이 있어요</span>
         <ul class="fit-notes">{% for n in fit %}<li>{{ n }}</li>{% endfor %}</ul>
-        <p class="small">숫자는 LH 표준평면(판상형·계단식·남향·4베이)으로 계산한 값이라, 크기보다 순서를 참고해 주세요.</p>
+        <p class="small">숫자는 LH 표준평면(판상형·계단식·남향·4베이)으로 계산한 값이라, 실제 집과 차이가 날 수 있어요.</p>
       </div>
     {% endif %}
 
     {% if narrow %}
-      {# One nudge instead of a list: answering habits narrows the ranges. #}
       <a class="nudge" href="/start?from={{ run.id }}#q-{{ narrow[0].key }}">
         <span class="nudge__count" aria-hidden="true">{{ narrow | length }}</span>
         <span class="row__main">
-          <span class="row__title">생활 습관 {{ narrow | length }}개만 더 알려주세요</span>
-          <span class="row__sub">답하면 우리 집 숫자가 더 정확해져요</span>
+          <span class="row__title">{{ narrow[0].title }}</span>
+          <span class="row__sub">{{ narrow[0].why }} 더 알려주세요</span>
         </span>
       </a>
     {% endif %}
