@@ -148,6 +148,16 @@ def _start_page(request: Request, values: dict, error: str = "", query: str = ""
                  ask_label=ASK_LABEL)
 
 
+def _forget_home(values: dict) -> None:
+    """Another complex, or none: drop what the previous one filled in (wizard.js forgetHome does the same in place).
+    Only a home from the registry has an exact area, and then the registry answered the other home questions too."""
+    filled = ["built", "heating"]
+    if values["area_m2"]:
+        filled += ["era", "area", "position", "end_unit", "facing", "area_m2", "shape"]
+    for key in filled:
+        values[key] = UNKNOWN
+
+
 @app.get("/start", response_class=HTMLResponse)
 def start(request: Request):
     params = request.query_params
@@ -160,6 +170,9 @@ def start(request: Request):
         if key in params:
             values[key] = params[key]
     picked = complexes.get(values["complex"])
+    before = params.getlist("complex")[:1]  # the form's own complex comes before the pressed finder button's
+    if before and before[0] and before[0] != values["complex"]:
+        _forget_home(values)
     if "complex" in params and picked:
         if picked.built:
             values["built"] = picked.built

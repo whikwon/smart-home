@@ -1134,6 +1134,7 @@
   }
 
   [data-page][hidden],
+  [data-unit][hidden],
   .cta-bar[hidden],
   .wizard-bar [hidden] {
     display: none;

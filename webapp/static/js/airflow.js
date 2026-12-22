@@ -129,7 +129,7 @@ export const initAirflow = (root) => {
         "g",
         {
           class: `airflow__win${w.open ? " airflow__win--open" : ""}`,
-          "data-win": w.id,
+          "data-af-win": w.id, // not data-win: plan.js ticks the saved windows by that name
           role: "button",
           tabindex: "0",
           "aria-pressed": String(w.open),
@@ -247,10 +247,10 @@ export const initAirflow = (root) => {
 
   const toggle = (target) => {
     if (!data) return;
-    const win = target.closest("[data-win]");
+    const win = target.closest("[data-af-win]");
     const room = target.closest("[data-room]");
     if (win) {
-      const id = win.dataset.win;
+      const id = win.dataset.afWin;
       state.open = state.open.includes(id)
         ? state.open.filter((x) => x !== id)
         : [...state.open, id];

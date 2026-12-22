@@ -35,6 +35,7 @@ VENT_USE = {"never": 0.0, "short": 2 / 24, "long": 8 / 24}  # middle of 1-3 h; "
 WINDOW_STATE = {"no": "original", "full": "full", "balcony": "balcony", "yes": "replaced", UNKNOWN: "unknown"}
 # part results are cached by answers; the tag makes results from an older engine recompute
 ENGINE_TAG = "v1.0+v1.1§10-guide2"
+AIR_TAG = ENGINE_TAG + "-air2"  # air2: bedroom CO2 before the door opens, draws that don't move with other answers
 
 
 class InputError(ValueError):
@@ -207,7 +208,7 @@ class Engine:
             if run and "error" not in (run.heat.state, run.air.state):
                 return run
             run = Run(run_id, answers, Part(key_of(answers, HEAT_KEYS, ENGINE_TAG)),
-                      Part(key_of(answers, AIR_KEYS, ENGINE_TAG)))
+                      Part(key_of(answers, AIR_KEYS, AIR_TAG)))
             self._runs[run_id] = run
         for kind in ("heat", "air"):
             part: Part = getattr(run, kind)

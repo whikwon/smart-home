@@ -1,6 +1,8 @@
 // Question wizard, phone-first: one question per screen, a pinned bar (이전 / 결과 보기 / 다음),
 // a checkpoint after the required four, and the back button stepping through questions.
 // Without JS every step is visible and the form still submits.
+import { createFills } from "./fills.js";
+
 const form = document.querySelector("[data-wizard]");
 const stepper = document.querySelector("[data-stepper]");
 const bar = document.querySelector("[data-wizard-bar]");
@@ -143,7 +145,7 @@ if (form && stepper && bar) {
 const finderInput = document.querySelector("[data-finder-input]");
 const finderResults = document.querySelector("[data-finder-results]");
 const complexInput = document.querySelector("[data-complex]");
-const builtInput = document.querySelector("[data-built]");
+const builtInput = document.querySelector("input[data-built]"); // the finder's buttons carry data-built too
 const eraHint = document.querySelector("[data-era-hint]");
 const unitBox = document.querySelector("[data-unit]");
 const unitDong = document.querySelector("[data-unit-dong]");
@@ -151,6 +153,40 @@ const unitHo = document.querySelector("[data-unit-ho]");
 const unitResult = document.querySelector("[data-unit-result]");
 const UNIT_POLL_MS = 1500;
 const UNIT_POLLS = 60;
+
+const answerOf = (name) =>
+  form?.querySelector(`input[name="${name}"]:checked, input[name="${name}"]:not([type="radio"])`)
+    ?.value ?? "";
+
+const setAnswer = (name, value) => {
+  for (const input of form?.querySelectorAll(`input[name="${name}"]`) ?? []) {
+    if (input.type === "radio") input.checked = input.value === value;
+    else input.value = value;
+  }
+};
+
+// What the picked complex and the 동·호 filled in on this page, and what an earlier visit had filled (values the page
+// opened with: only a home from the registry has an exact area).
+const complexFills = createFills(answerOf, setAnswer);
+const unitFills = createFills(answerOf, setAnswer);
+const loadedFills = createFills(answerOf, setAnswer);
+if (complexInput?.value) {
+  const names = ["built", "heating"];
+  if (answerOf("area_m2")) names.push("era", "area", "position", "end_unit", "facing");
+  loadedFills.fill(Object.fromEntries(names.map((name) => [name, answerOf(name)])));
+}
+
+let unitToken = 0; // the 동·호 lookup whose answer still counts
+
+// Another complex, or none: the previous home's answers go, and a lookup still on its way is ignored.
+const forgetHome = () => {
+  unitToken += 1;
+  for (const fills of [unitFills, complexFills, loadedFills]) fills.takeBack();
+  setAnswer("area_m2", "");
+  setAnswer("shape", "");
+  for (const input of [unitDong, unitHo]) if (input) input.value = "";
+  unitResult?.replaceChildren();
+};
 
 const debounce = (fn, ms) => {
   let timer;
@@ -194,11 +230,10 @@ if (finderInput && finderResults) {
     const unpick = target?.closest("[data-unpick]");
     if (pick instanceof HTMLButtonElement) {
       event.preventDefault();
+      if (pick.dataset.pick !== complexInput.value) forgetHome();
       complexInput.value = pick.dataset.pick;
-      if (pick.dataset.built) builtInput.value = pick.dataset.built;
       // the complex's heating system (K-apt), when known, fills the "난방 방식" answer
-      const heating = form?.querySelector(`[name="heating"][value="${pick.dataset.heating}"]`);
-      if (pick.dataset.heating && heating instanceof HTMLInputElement) heating.checked = true;
+      complexFills.fill({ built: pick.dataset.built, heating: pick.dataset.heating });
       const picked = document.createElement("div");
       picked.className = "picked";
       const label = document.createElement("span");
@@ -216,7 +251,6 @@ if (finderInput && finderResults) {
       updateEraHint();
       if (unitBox) {
         unitBox.hidden = false;
-        unitResult?.replaceChildren();
         unitDong?.focus();
         fetch(`/api/unit?${new URLSearchParams({ complex: complexInput.value })}`); // start the registry fetch early
       } else {
@@ -224,12 +258,11 @@ if (finderInput && finderResults) {
       }
     } else if (unpick) {
       event.preventDefault();
+      forgetHome();
       complexInput.value = "";
       finderResults.replaceChildren();
       if (unitBox) unitBox.hidden = true;
-      unitResult?.replaceChildren();
-      const exact = form?.querySelector('[name="area_m2"]');
-      if (exact instanceof HTMLInputElement) exact.value = "";
+      updateEraHint();
     }
   });
 }
@@ -295,25 +328,15 @@ const renderUnit = (data) => {
   }
 };
 
-const setAnswer = (name, value) => {
-  const input = form?.querySelector(`[name="${name}"][value="${value}"]`);
-  if (input instanceof HTMLInputElement) input.checked = true;
-};
-
-const applyFill = (fill) => {
-  if (fill.built) builtInput.value = fill.built;
-  for (const name of ["era", "area", "position", "end_unit", "heating"]) {
-    if (fill[name]) setAnswer(name, fill[name]);
-  }
-  for (const name of ["area_m2", "shape", "facing"]) {
-    const hidden = form?.querySelector(`input[type="hidden"][name="${name}"]`);
-    if (hidden instanceof HTMLInputElement && (fill[name] || name !== "facing"))
-      hidden.value = fill[name] ?? "";
-  }
+const applyFill = ({ built, heating, area_m2, shape, ...unit }) => {
+  unitFills.takeBack(); // another 동·호 of the same complex: what this one leaves open is asked, not kept
+  unitFills.fill(unit); // era, area, position, end_unit, facing
+  complexFills.fill({ built, heating });
+  setAnswer("area_m2", area_m2 ?? "");
+  setAnswer("shape", shape ?? "");
   updateEraHint();
 };
 
-let unitToken = 0;
 const lookUpUnit = async () => {
   const dong = unitDong?.value.trim();
   const ho = unitHo?.value.trim();
@@ -323,8 +346,9 @@ const lookUpUnit = async () => {
   const params = new URLSearchParams({ complex: complexInput.value, dong, ho });
   for (let i = 0; i < UNIT_POLLS && mine === unitToken; i += 1) {
     const response = await fetch(`/api/unit?${params}`);
-    if (!response.ok || mine !== unitToken) return;
+    if (!response.ok) return;
     const data = await response.json();
+    if (mine !== unitToken) return;
     renderUnit(data);
     if (data.state !== "loading") {
       if (data.found) applyFill(data.fill);

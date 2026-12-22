@@ -2,6 +2,8 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -401,9 +403,67 @@ def test_window_answer_maps_to_v11_window_state():
         parse(old | {"window_replaced": "half"})
 
 
+NODE = shutil.which("node")
+JS = Path(main.__file__).parent / "static" / "js"
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_fills_take_back_only_what_they_filled():
+    """fills.js: another complex must not inherit the previous home's registry answers."""
+    script = f"""
+      import {{ createFills }} from {json.dumps((JS / "fills.js").as_uri())};
+      const form = {{ era: "", area: "", position: "mid", built: "" }};
+      const fills = createFills((k) => form[k], (k, v) => {{ form[k] = v; }});
+      fills.fill({{ era: "1990", area: "59", built: "1996-05", facing: undefined }});
+      form.area = "84"; // corrected by hand afterwards
+      fills.takeBack();
+      const first = {{ ...form }};
+      form.era = "1990"; // answered by hand: nothing left to take back
+      fills.takeBack();
+      console.log(JSON.stringify([first, form.era]));
+    """
+    out = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == [{"era": "", "area": "84", "position": "mid", "built": ""}, "1990"]
+
+
+def test_another_complex_forgets_the_previous_home(monkeypatch):
+    """The same without JS: the finder button re-renders /start with the form's old answers and both complexes."""
+    monkeypatch.setattr(main, "units", type("Units", (), {"get": lambda *_: ("loading", None, "")})())
+    client = TestClient(main.app)
+    old, new = complexes.search("마곡엠밸리")[0], next(c for c in complexes.search("목동") if c.built)
+    filled = {"built": "1996-05", "era": "1990", "area": "59", "position": "top", "end_unit": "yes", "facing": "S",
+              "heating": "central", "area_m2": "59.40", "shape": "slab", "stove": "gas"}
+
+    def shown(**params):
+        html = client.get("/start", params=params).text
+        hidden = dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', html))
+        checked = dict(re.findall(r'name="(\w+)" value="([^"]*)"\s+checked', html))
+        built = re.search(r'name="built" value="([^"]*)"', html)[1]
+        return hidden | checked | {"built": built}
+
+    kept = shown(**filled, complex=old.code)  # a plain re-render, such as a search, keeps everything
+    assert {k: kept[k] for k in ("era", "area", "position", "area_m2")} == {k: filled[k] for k in
+                                                                           ("era", "area", "position", "area_m2")}
+    for code in (new.code, ""):
+        got = shown(**filled, complex=[old.code, code])
+        assert got["built"] == (new.built if code else "")
+        assert not any(got.get(k) for k in ("era", "area", "position", "end_unit", "facing", "area_m2", "shape")), got
+        assert got["stove"] == "gas"  # a habit, not the home
+    by_hand = {k: v for k, v in filled.items() if k not in ("area_m2", "shape")}  # no registry lookup had filled these
+    got = shown(**by_hand, complex=[old.code, new.code])
+    assert got["area"] == "59" and got["era"] == "1990" and got["built"] == new.built
+
+
+def test_airflow_windows_are_not_the_saved_ones():
+    """Tapping a window in the airflow picture is a trial; plan.js ticks the saved windows by data-win."""
+    assert '"data-win"' not in (JS / "airflow.js").read_text()
+    assert '"[data-win]"' in (JS / "plan.js").read_text()
+
+
 def test_part_cache_key_carries_the_engine_tag():
-    from webapp.engine import ENGINE_TAG
+    from webapp.engine import AIR_TAG, ENGINE_TAG
     a = parse(HOME)
+    assert AIR_TAG != ENGINE_TAG  # an air-only fix recomputes the air part and keeps the heating results
     assert key_of(a, HEAT_KEYS, ENGINE_TAG) != key_of(a, HEAT_KEYS)
     assert key_of(a, HEAT_KEYS, ENGINE_TAG) == key_of(dict(a), HEAT_KEYS, ENGINE_TAG)
 

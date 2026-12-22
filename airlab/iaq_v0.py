@@ -232,26 +232,52 @@ def tdr_range(year: int) -> tuple[float, float]:
     return R["tdr_old"]
 
 
+def _answered(answer, drawn):
+    """The household's answer, or the default already drawn for it. Drawing first, answered or not, keeps every later
+    draw in place: an answer changes only what it is about, not the rest of the random sample."""
+    return drawn if answer is None else answer
+
+
+# spec_v1.Household field -> its key in the drawn household
+HOUSEHOLD_KEY = dict(comfort="t_set", closed_rooms="closed", mode="mode", vent_use="vent", people="people",
+                     curtain="curtain")
+
+
+def draw_home_household(rng, own_seed, hh: s.Household, habits: Habits, area: float) -> dict:
+    """spec_v1's household draw with the answers laid over an unanswered draw. spec_v1.draw_household (frozen) skips the
+    draws of answered items, which would shift everything after them; here an answer comes from own_seed instead.
+    Someone who only says how many sleep in the master bedroom lives in a household of at least that many."""
+    d = s.draw_household(rng, s.Household(), area)
+    out = dict(d, people_drawn=d["people"])
+    for name, key in HOUSEHOLD_KEY.items():
+        answer = getattr(hh, name)
+        if answer is not None:
+            out[key] = s.draw_household(np.random.default_rng(own_seed), s.Household(**{name: answer}), area)[key]
+    if hh.people is None:
+        out["people"] = max(d["people"], habits.master_sleepers or 1)
+    out["q_int"] = d["q_int"] + (out["people"] - d["people"]) * s.DEFAULT["person_w"] / area
+    return out
+
+
 def draw_iaq(rng, home: s.Home, bld: dict, hh: dict, habits: Habits) -> dict:
     """IAQ-only draws for one (building, household) row from spec_v1."""
     people = int(hh["people"])
-    adults = min(people, 2)
-    sexes = ["m", "f"] if adults == 2 else [str(rng.choice(["m", "f"]))]
-    kids = [_u(rng, R["child_sleep_co2"]) for _ in range(people - adults)]
-    sleepers = habits.master_sleepers or adults
-    times, minutes = habits.airing if habits.airing is not None else (
+    drawn = int(hh.get("people_drawn", people))  # the shared stream always gives the people of the unanswered draw
+    sex = None if drawn >= 2 else str(rng.choice(["m", "f"]))
+    kids = [_u(rng, R["child_sleep_co2"]) for _ in range(max(drawn - 2, 0))]
+    airing = _answered(habits.airing, (
         _pick(rng, (1, 2, 3, 4), DEFAULT["airing_times_p"]),
-        _pick(rng, [m for m, _ in DEFAULT["airing_minutes"]], [p for _, p in DEFAULT["airing_minutes"]]))
-    gas = habits.stove == "gas" if habits.stove else rng.random() < DEFAULT["gas_p"]
-    hood = habits.hood or _pick(rng, ("always", "sometimes", "never"), DEFAULT["hood_p"])
-    grill = habits.grill_per_week if habits.grill_per_week is not None else int(rng.integers(*DEFAULT["grill_week"], endpoint=True))
-    fry = habits.fry_per_week if habits.fry_per_week is not None else int(rng.integers(*DEFAULT["fry_week"], endpoint=True))
-    laundry = habits.laundry_indoor if habits.laundry_indoor is not None else rng.random() < DEFAULT["laundry_indoor_p"]
-    humid = habits.humidifier if habits.humidifier is not None else rng.random() < DEFAULT["humidifier_p"]
+        _pick(rng, [m for m, _ in DEFAULT["airing_minutes"]], [p for _, p in DEFAULT["airing_minutes"]])))
+    stove = _answered(habits.stove, "gas" if rng.random() < DEFAULT["gas_p"] else "induction")
+    hood = _answered(habits.hood, _pick(rng, ("always", "sometimes", "never"), DEFAULT["hood_p"]))
+    grill = _answered(habits.grill_per_week, int(rng.integers(*DEFAULT["grill_week"], endpoint=True)))
+    fry = _answered(habits.fry_per_week, int(rng.integers(*DEFAULT["fry_week"], endpoint=True)))
+    laundry = _answered(habits.laundry_indoor, rng.random() < DEFAULT["laundry_indoor_p"])
+    humid = _answered(habits.humidifier, rng.random() < DEFAULT["humidifier_p"])
     mech = home.has_ventilator
     d = dict(
-        sexes=sexes, kids=kids, sleepers=min(sleepers, people), door=habits.door or "closed",
-        airing=(times, minutes), gas=bool(gas), hood=hood, grill=min(grill, 7), fry=min(fry, 7 - min(grill, 7)),
+        sleepers=min(habits.master_sleepers or 2, people), door=habits.door or "closed",
+        airing=airing, gas=stove == "gas", hood=hood, grill=min(grill, 7), fry=min(fry, 7 - min(grill, 7)),
         laundry=bool(laundry), humid=bool(humid), humid_target=DEFAULT["humidifier_target"], mech=bool(mech),
         vent=float(hh["vent"]), t_set=float(hh["t_set"]), infiltration=float(bld["infiltration"]),
         **{k: _u(rng, R[k]) for k in (
@@ -268,6 +294,11 @@ def draw_iaq(rng, home: s.Home, bld: dict, hh: dict, habits: Habits) -> dict:
     xr = np.random.default_rng(d["week_seed"] + 1)
     d.update(cross=bool(habits.airing_cross), back_window_area=_u(xr, R["back_window_area"]),
              cross_dcp=_u(xr, R["cross_dcp"]), wind_height=_u(xr, R["wind_height"]))
+    # so do people an answer adds to the unanswered draw
+    if sex is None:
+        sex = str(xr.choice(["m", "f"]))
+    kids += [_u(xr, R["child_sleep_co2"]) for _ in range(people - 2 - len(kids))]
+    d.update(sexes=["m", "f"] if people >= 2 else [sex], kids=kids[:max(people - 2, 0)])
     return d
 
 
@@ -484,7 +515,7 @@ def simulate(smp: Sample, out: Outdoor, zone_t: np.ndarray | None = None, trace:
             np.maximum(mx, C, out=mx)
             d_i = min(day, ndays - 1)
             condensed[:, d_i] += (excess * vol).sum(1)
-            if mm == WAKE:  # end of the night that began the evening before (day 0 is warm-up)
+            if mm == WAKE - 1:  # the last minute asleep, before the door opens (day 0 is warm-up)
                 wake[:, d_i] = C[0][:, MASTER]
             over["pm_living_35"][:, d_i] += C[2][:, LIVING] > 35
             over["co2_living_1000"][:, d_i] += C[0][:, LIVING] > 1000
@@ -571,7 +602,7 @@ def _run_home(home, n, hh, habits, seed, variants, heat) -> dict:
     out = outdoor()
     rng = np.random.default_rng(seed)  # same draw order as spec_v1._run_home for the building and household
     bld = [s.draw_building(rng, home) for _ in range(n)]
-    user = [s.draw_household(rng, hh, home.area) for _ in range(n)]
+    user = [draw_home_household(rng, (seed, i), hh, habits, home.area) for i in range(n)]
     irng = np.random.default_rng(seed + 1)
     iaq = [draw_iaq(irng, home, b, h, habits) for b, h in zip(bld, user)]
     names = list(variants or VARIANTS)

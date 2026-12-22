@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 
 from airlab import iaq_v0 as q
+from airlab import spec_v1 as s
 
 
 def bare(S=1, days=3, vol=(70.0, 33.0, 23.0, 21.0, 42.0)):
@@ -117,6 +118,80 @@ class Trace(unittest.TestCase):
         res = q.simulate(smp, flat_outdoor(days=1), trace=True)
         self.assertEqual(res.trace.shape, (1440, 3, 1, q.NZ))
         np.testing.assert_allclose(res.trace[60:120, 0, 0, 1].mean(), res.mean[0, 1, 1, 0], rtol=1e-5)
+
+
+class WakeCO2(unittest.TestCase):
+    def test_recorded_before_the_bedroom_door_opens(self):
+        """Closed door until 07:00, wide open after: the wake value is the last minute asleep, not a diluted one."""
+        smp = bare()
+        smp.q_inf[0, 1] = 6.6
+        smp.gen_co2[0, q._in(np.arange(1440), q.SLEEP, q.WAKE), 1] = 0.024
+        smp.q_door[0, q.WAKE:q.SLEEP, 1] = 500.0
+        res = q.simulate(smp, flat_outdoor(days=2), trace=True)
+        bedroom = res.trace[:, 0, 0, 1]
+        end_of_night = 1440 + q.WAKE - 1
+        self.assertAlmostEqual(float(res.wake_co2[0, 1]), float(bedroom[end_of_night]), places=6)
+        self.assertEqual(int(np.argmax(bedroom[1440:])), q.WAKE - 1)  # the night's peak
+        self.assertLess(float(bedroom[end_of_night + 1]), 0.95 * float(res.wake_co2[0, 1]))
+
+
+class Draws(unittest.TestCase):
+    """An answer changes what it is about and nothing else in the random sample."""
+
+    HOME = s.Home(84.0, 2012, "mid")
+    N = 40
+
+    def draw(self, hh=s.Household(), habits=q.Habits()):
+        rng, irng = np.random.default_rng(s.SEED), np.random.default_rng(s.SEED + 1)
+        bld = [s.draw_building(rng, self.HOME) for _ in range(self.N)]
+        user = [q.draw_home_household(rng, (s.SEED, i), hh, habits, self.HOME.area) for i in range(self.N)]
+        return user, [q.draw_iaq(irng, self.HOME, b, h, habits) for b, h in zip(bld, user)]
+
+    def changed(self, **kw):
+        out = set()
+        for a, b in zip(self.draw(), self.draw(**kw)):
+            out |= {k for x, y in zip(a, b) for k in x if not np.array_equal(x[k], y[k])}
+        return out
+
+    def test_unanswered_household_is_the_heating_models(self):
+        rng = np.random.default_rng(s.SEED)
+        for _ in range(self.N):
+            s.draw_building(rng, self.HOME)
+        for got in self.draw()[0]:
+            want = s.draw_household(rng, s.Household(), self.HOME.area)
+            self.assertEqual({k: got[k] for k in want}, want)
+
+    def test_air_answers_move_only_themselves(self):
+        for name, value, key in (("door", "open", "door"), ("airing", (1, 30), "airing"), ("airing_cross", True, "cross"),
+                                 ("stove", "induction", "gas"), ("hood", "never", "hood"), ("grill_per_week", 2, "grill"),
+                                 ("fry_per_week", 2, "fry"), ("laundry_indoor", True, "laundry"),
+                                 ("humidifier", False, "humid")):
+            self.assertEqual(self.changed(habits=q.Habits(**{name: value})), {key}, name)
+
+    def test_household_answers_move_only_themselves(self):
+        people = {"people", "q_int", "sexes", "kids", "sleepers"}
+        for name, value, keys in (("comfort", "cool", {"t_set"}), ("closed_rooms", 2, {"closed"}),
+                                  ("mode", "continuous", {"mode"}), ("vent_use", 8 / 24, {"vent"}),
+                                  ("curtain", True, {"curtain"}), ("people", 5, people), ("people", 1, people)):
+            self.assertEqual(self.changed(hh=s.Household(**{name: value})), keys, name)
+
+    def test_sleepers_answer_is_used_in_every_sample(self):
+        for n in (1, 2, 3):
+            user, rows = self.draw(habits=q.Habits(master_sleepers=n))
+            self.assertEqual({r["sleepers"] for r in rows}, {n})
+            self.assertGreaterEqual(min(h["people"] for h in user), n)
+            for h, r in zip(user, rows):
+                self.assertEqual(len(r["sexes"]) + len(r["kids"]), h["people"])
+
+    def test_answered_household_size(self):
+        for n in range(1, 6):
+            user, rows = self.draw(hh=s.Household(people=n))
+            self.assertEqual({h["people"] for h in user}, {n})
+            self.assertEqual({(len(r["sexes"]), len(r["kids"]), r["sleepers"]) for r in rows},
+                             {(min(n, 2), max(n - 2, 0), min(n, 2))})
+            for h in user:
+                gain = h["q_int"] - n * s.DEFAULT["person_w"] / self.HOME.area
+                self.assertTrue(2.5 <= gain <= 4.3)  # what is left is the appliance range
 
 
 class Helpers(unittest.TestCase):
