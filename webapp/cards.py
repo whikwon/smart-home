@@ -197,46 +197,36 @@ def heat_cards(out: dict, answers: dict | None = None) -> dict:
     def unavailable(key, name, reason="비교 기준이 되는 난방량이 너무 작아요"):
         cards.append(dict(id=key, title=name, applicable=False, reason=reason, na=reason, **short(name, reason)))
 
-    a = c["away_days"]
-    eff = saving(a["effect"])
+    # Direction only. The size depends on which days count as away: -52% with, -42% without the 201 days whose electricity
+    # read zero all day (docs/magok-occupancy-results.md), and the Magok values are for checks, not for the app.
     cards.append(dict(
         id="away-days", title="하루 이상 집을 비운 날의 난방은 어땠나요?",
-        answer=f"마곡에서 집을 비운 것으로 추정한 날에는 난방량이 평소 예상보다 약 {n0(eff['median'])}% 적었어요.",
-        stat=dict(value=n0(eff["median"]), unit="% 적음", range=f"90% 신뢰구간 {span(eff, unit='%')}", note="부재일 전체"),
-        bars=[bar(eff, 0, 100, label="예상 대비 차이", unit="%")], chips=[chip("measured")],
-        caption="점은 전체 관찰값, 띠는 세대 단위로 다시 뽑아 계산한 90% 신뢰구간이에요.",
-        details=["마곡 2014년 단지 411세대의 전기·수도·급탕 사용으로 부재를 추정했어요. 총 1,574일을 비교했어요.",
-                 "그날 집에 있던 세대의 평균에 각 세대의 평소 사용 배율을 곱해 예상량을 구했어요.",
-                 "하루만 비운 경우 30%, 연속 부재 둘째 날부터는 61% 적었어요. 마곡 9단지의 부재일 전체는 54% 적었어요."],
-        caveat="난방을 껐는지, 외출 모드를 썼는지는 알 수 없어요. " + (scope.VALVE_AWAY if ctl == "valve" else ask),
-        caption_short="적었어요", **short("하루 이상 비운 날", "마곡 관찰 · 그날 예상량 대비", eff["median"])))
+        answer="마곡 계량 자료에서는 집을 비운 것으로 추정한 날에 난방을 평소보다 적게 썼어요. "
+               "얼마나 적은지는 비운 날을 고르는 방법에 따라 달라져서 숫자로 말하지 않아요.",
+        chips=[chip("measured")],
+        details=["마곡 2014년 단지 세대의 전기·수도·급탕 사용으로 부재를 추정했어요.",
+                 "그날 집에 있던 세대의 평균에 각 세대의 평소 사용 배율을 곱한 예상량과 비교했어요.",
+                 "전기 사용이 하루 종일 0으로 기록된 날이 섞여 있어요. 이런 날을 빼면 차이가 작아져요."],
+        caveat="난방을 껐는지, 외출 모드를 썼는지는 알 수 없어요. " + (scope.VALVE_AWAY if ctl == "valve" else ""),
+        **short("하루 이상 비운 날", "마곡 관찰 · 평소보다 적게 썼어요")))
 
     air_control = ans.get("comfort") not in NON_ROOM_TEMPERATURE
     unsupported = "실내 설정온도를 직접 조절하는 집에서만 비교할 수 있어요"
-    d = c["day_away"]
     if ctl == "valve":
         cards.append(_not_here("day-away", "평일 낮 난방", "평일 낮 난방"))
     elif not air_control:
         unavailable("day-away", "평일 낮 난방", unsupported)
     elif ans.get("mode") == "weekday_day_off" or out["household"].get("mode") == "weekday_day_off":
         unavailable("day-away", "평일 낮 난방", "이미 평일 낮에 끄고 있어요")
-    elif ok(d["off"]) and ok(d["setback"]):
-        off, sb = saving(d["off"]), saving(d["setback"])
-        lo, hi = nice_floor(min(off["p5"], sb["p5"])), nice_ceil(max(off["p95"], sb["p95"]))
+    else:
+        # No number: the model got daytime heating wrong in the Magok check (docs/magok-occupancy-results.md).
         cards.append(dict(
             id="day-away", title="평일 낮에 난방을 줄이면 어떻게 될까요?",
-            answer="평일 9–18시에 설정을 바꾼 모의 계산이에요. 음수는 난방이 늘어난 경우예요.",
-            stat=dict(value=n0(off["median"]), unit="% 절감률", range=f"범위 {span(off, unit='%')}", note="10℃ 설정"),
-            bars=[bar(off, lo, hi, label="끄기 가정(10℃)", unit="%"),
-                  bar(sb, lo, hi, label="2.5℃ 낮추기", unit="%")],
-            chips=[chip("model")],
-            details=["평일 낮에만 설정을 바꾸고 겨울 전체 난방열을 비교했어요.",
-                     f"비교 전부터 낮에 끄거나 낮추는 조건이 {n0(d['already'] * 100)}%였어요."],
-            caveat="마곡에서 낮에 집을 비우는 세대의 오후 난방은 모델만큼 줄지 않았어요. 실제 조작 효과는 모릅니다. " + ask,
-            **short("평일 낮 난방", "실측과 차이가 있어 참고용으로만 봐주세요")))
-        ranking.append(("day-away", "평일 낮 10℃ 가정", off))
-    else:
-        unavailable("day-away", "평일 낮 난방")
+            answer="얼마나 줄어드는지 아직 말할 수 없어요. 우리 계산이 실제 집의 낮 난방과 맞지 않아서 숫자를 보여주지 않아요.",
+            chips=[],
+            details=["마곡 계량 자료에서는 낮에 비는 것으로 추정한 세대도 오후에 다른 집과 비슷하게 난방했어요.",
+                     "모델은 이런 집의 오후 난방이 크게 줄 것으로 계산해서 실제와 달랐어요."],
+            **short("평일 낮 난방", "절감 효과를 아직 확인하지 못했어요")))
 
     sp = c["setpoint"]
     bd = saving(sp["building"]) if ok(sp["building"]) else None
@@ -355,7 +345,7 @@ def heat_cards(out: dict, answers: dict | None = None) -> dict:
         answer="같은 동, 같은 생활에서 위치만 바꾼 계산이에요." if rows else "중간층의 기준 난방량이 작아 비교하기 어려워요.",
         rows=rows,
         chips=[chip("model")],
-        details=["최상층 비율은 마곡 실측 범위 안에 들었습니다.", "1층은 모델(약 1.1–1.3배)이 실측(1.50배)보다 낮게 냅니다."],
+        details=["최상층 비율은 마곡 실측 범위 안에 들었습니다.", "1층은 모델(약 1.1–1.3배)이 실측보다 낮게 냅니다."],
         caveat="1층은 실제로 더 클 수 있어요." if pos.startswith("low") else "",
         name="층에 따라 다른 난방", sub="중간층과 비교",
         value=next((r["value"] for r in rows if r["me"]), "비교 어려움"))
@@ -368,16 +358,12 @@ def heat_cards(out: dict, answers: dict | None = None) -> dict:
     ]
     by_id = {card["id"]: card for card in cards}
     sections = [(title, [by_id[key] for key in keys]) for title, keys in groups]
-    pair = c.get("room_vs_day")
-    uncertain = (ok(pair) and pair["p5"] <= 0 <= pair["p95"]
-                 and all(by_id[key].get("applicable", True) for key in ("close-room", "day-away")))
-    for key, q in (("setpoint", sp["building"]), ("day-away", d["off"]), ("close-room", cr["effect"]),
-                   ("windows", wd.get("effect"))):
+    for key, q in (("setpoint", sp["building"]), ("close-room", cr["effect"]), ("windows", wd.get("effect"))):
         card = by_id[key]
         if card.get("applicable", True) and ok(q) and "n" in q:
             card["details"].append(f"전체 {out['n']}개 조건 중 비교 가능한 {q['n']}개로 계산했어요.")
     for card in cards:
-        if card.get("effect") is not None and card["id"] != "away-days":
+        if card.get("effect") is not None:
             card["caption_short"] = "절감률"
 
     ranking = [item for item in ranking if round(item[2]["median"]) > 0]
@@ -394,7 +380,7 @@ def heat_cards(out: dict, answers: dict | None = None) -> dict:
                          detail="건물 전체가 함께 낮출 때 · 모델 추정", value=f"{n0(bd['median'])}%",
                          tier=tier(bd["median"]), effects=[gain("건물 전체가 함께 낮추면 난방 에너지가",
                          f"{n0(bd['median'])}%", "줄어들 것으로 추정해요", "건물 전체 기준이에요")]))
-    return dict(cards=cards, sections=sections, uncertain=uncertain, compare=compare, ranking=rank_rows, vent=vent, n=out["n"], n_low=out["n_low_base"],
+    return dict(cards=cards, sections=sections, compare=compare, ranking=rank_rows, vent=vent, n=out["n"], n_low=out["n_low_base"],
                 tips=tips, bill=scope.bill_note(ans),
                 control=_control_view(ans))  # no total kWh/m2: out of range in the Magok check, % only (model-spec-v1 §6)
 

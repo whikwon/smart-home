@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+import re
 import time
 from pathlib import Path
 
@@ -54,7 +55,7 @@ def test_advice_picks_a_front_back_pair_and_says_where_the_wind_enters():
     arrows = {w["id"]: w["arrow"]["dir"] for w in v["drawing"]["windows"] if w["arrow"]}
     assert arrows == {"kitchen": "in", "living": "out"}
     assert v["through"] == "주방 창으로 들어와 거실 창으로 나가요"  # the wind line tells the indoor way
-    assert v["open_min"] == int(v["minutes"].removesuffix("분").split("–")[-1])  # today's "딱 N분만": the top of the range
+    assert v["open_min"] == int(v["minutes"].removesuffix("분").split("–")[-1])  # the airflow picture stops at the top
     from webapp.main import templates  # today's card: the drawing in place of the window scene, dots kitchen → living
     from webapp import chevrons
     marks = chevrons.view(v["drawing"], v["pick"])
@@ -117,10 +118,10 @@ def test_plan_page_saves_windows_without_recomputing(tmp_path, monkeypatch):
     r = client.post("/runs", data=HOME, follow_redirects=False)
     run_id = r.headers["location"].rsplit("/", 1)[1]
     page = client.get(f"/runs/{run_id}", params={"tab": "trade"}).text
-    assert "data-plan" in page and "data-loading" not in page and "분 여세요" in page
+    assert "data-plan" in page and "data-loading" not in page and "분</span> 여세요" in page
     # the card reads first; fixing the home's windows is a sheet with its own form ("다시 계산")
     assert 'href="#plan-edit"' in page and 'id="plan-edit"' in page and "다시 계산" in page
-    assert "기본 모양으로 계산 중" in page and "분 여세요" in page and "저장하고 다시 보기" not in page
+    assert "기본 모양으로 계산 중" in page and "분</span> 여세요" in page and "저장하고 다시 보기" not in page
     assert "가장 따뜻하고 미세먼지가 낮은 때" in page or "미세먼지가 가장 낮은 때" in page  # why that hour
     sheet = page.split('id="plan-edit"')[1].split("</form>")[0]
     assert "베이" not in sheet and "남향으로 계산" in sheet and "다시 계산하면 고른 내용이 저장돼요" in sheet
@@ -142,4 +143,7 @@ def test_plan_page_saves_windows_without_recomputing(tmp_path, monkeypatch):
     monkeypatch.setattr(main.today, "peek", lambda *_: (True, _raw()))
     # today names the windows and links to the drawing
     client.get(f"/runs/{new_id}")
-    assert "같이 여세요" in client.get("/today").text
+    now = client.get("/today").text
+    assert "같이 여세요" in now and "추정한 범위예요" in now and "딱 " not in now
+    said = r">약 \d+(–\d+)?분</span> 여세요"
+    assert re.search(said, now) and re.search(said, page)

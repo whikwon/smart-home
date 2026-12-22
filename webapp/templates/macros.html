@@ -70,16 +70,12 @@
         {{ chips(c.chips) }}
       </header>
       <p class="card__answer">{{ c.answer }}</p>
-      <div class="card__figure">
-        {{ stat(c.stat) }}
-        {% if c.bars | length > 1 %}
-          <ul class="rank">
-            {% for b in c.bars %}{{ labelled_bar(b.label, b, b.value, b.range) }}{% endfor %}
-          </ul>
-        {% else %}
-          {{ range_bar(c.bars[0], c.caption or "점은 계산값의 중앙값, 띠는 5–95백분위 범위예요") }}
-        {% endif %}
-      </div>
+      {% if c.stat %}{# some cards say why there is no number #}
+        <div class="card__figure">
+          {{ stat(c.stat) }}
+          {{ range_bar(c.bars[0], "점은 계산값의 중앙값, 띠는 5–95백분위 범위예요") }}
+        </div>
+      {% endif %}
       {% if c.caveat %}
         <div class="callout callout--warn"><span class="callout__title">참고</span>{{ c.caveat }}</div>
       {% endif %}

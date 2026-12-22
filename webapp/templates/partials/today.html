@@ -51,11 +51,11 @@
     {{ hero(place, pin, t.temp ~ "°", (t.sky.text ~ " · " if t.sky else "") ~ "미세먼지 " ~ t.pm_band, "최고 " ~ t.t_high ~ "° · 최저 " ~ t.t_low ~ "°", flow=flow, link="#now-map") }}
 
     <div class="glass">
-      {% set mins = win.open_min if win and win.open_min else none %}
+      {% set mins = win.minutes if win and win.minutes else none %}
       {% set drawn = run and win and win.drawing and not win.empty %}
       <div class="glass__head glass__head--center">
       {% if t.best and t.best.ok %}
-        <h2 id="today-title" class="today__headline">{% if t.hourly %}<a class="today__headline-link" href="#next-24h">{% endif %}창문은 {{ t.best.day }} {{ t.best.hour }}시에<br>{% if mins %}딱 {{ mins }}분만{% else %}10분{% endif %} 여세요{% if t.hourly %}</a>{% endif %}</h2>
+        <h2 id="today-title" class="today__headline">{% if t.hourly %}<a class="today__headline-link" href="#next-24h">{% endif %}창문은 {{ t.best.day }} {{ t.best.hour }}시에<br>{% if mins %}<span class="minutes">약 {{ mins }}</span>{% else %}10분쯤{% endif %} 여세요{% if t.hourly %}</a>{% endif %}</h2>
       {% elif t.best %}
         <h2 id="today-title" class="today__headline">{% if t.hourly %}<a class="today__headline-link" href="#next-24h">{% endif %}{{ t.best.day }} {{ t.best.hour }}시에도 미세먼지를 확인하세요{% if t.hourly %}</a>{% endif %}</h2>
       {% else %}
@@ -68,6 +68,7 @@
         {{ pixel("win", "wide") }}
       {% endif %}
       </div>
+      {% if mins and t.best and t.best.ok %}<p class="glass__sub">집 공기가 한 번 바뀌는 데 걸리는 시간을 추정한 범위예요</p>{% endif %}
       {% if compare %}
         {# why that hour: fine dust and temperature now, beside the recommended hour #}
         <a class="compare{% if compare.single %} compare--single{% endif %}"{% if t.hourly %} href="#next-24h"{% endif %}>

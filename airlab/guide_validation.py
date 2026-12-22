@@ -124,6 +124,16 @@ def agreement(era, obs, pred, repeats=3000):
     return int(hit.sum()), len(hit), float(hit.mean()), ci
 
 
+def baseline_errors(era, obs):
+    """Median absolute error of two guesses that use no model, each complex left out of its own guess: the median of all
+    other complexes, and of the other complexes of the same era (all others when it is the only one)."""
+    n = np.arange(len(obs))
+    everyone = np.array([np.median(obs[n != i]) for i in n])
+    same_era = np.array([np.median(obs[(era == era[i]) & (n != i)]) if np.sum(era == era[i]) > 1 else everyone[i]
+                         for i in n])
+    return tuple(float(np.median(abs(guess / obs - 1))) for guess in (everyone, same_era))
+
+
 def district():
     saved = json.loads((dh.ART / "seoul-dh-model.json").read_text())["types"]
     survey = json.loads((dh.ART / "seoul-dh-whatif-survey.json").read_text())
@@ -137,6 +147,7 @@ def district():
         complexes = source.judged(source.complexes())
         era = np.array([c["comp"]["era"] for c in complexes])
         obs = np.array([c["q"] for c in complexes])
+        print(source.__name__, "no model, MdAPE: all others %.3f, same era %.3f" % baseline_errors(era, obs))
         for label, types in (("original", saved), ("mixed", mixed)):
             draws = [dh.complex_model(c["comp"], types) for c in complexes]
             lo, p, hi = np.percentile(draws, [5, 50, 95], axis=1)

@@ -215,7 +215,7 @@ def test_heat_cards_follow_heating_control():
     out = json.loads((ART / "answer-cards-v1.json").read_text())[0]
     base = cards.heat_cards(out, parse(HOME))
     assert base["control"] is None and base["bill"] == scope.BILL_DEFAULT
-    assert {r["anchor"] for r in base["ranking"]} >= {"setpoint", "day-away"}
+    assert "setpoint" in {r["anchor"] for r in base["ranking"]}
 
     valve = cards.heat_cards(out, parse(HOME | {"heating": "central", "control": "valve"}))
     by_id = {c["id"]: c for c in valve["cards"]}
@@ -229,7 +229,7 @@ def test_heat_cards_follow_heating_control():
 
     ask = cards.heat_cards(out, parse(HOME | {"heating": "central"}))
     by_id = {c["id"]: c for c in ask["cards"]}
-    assert all(scope.CENTRAL_ASK in by_id[i]["caveat"] for i in ("setpoint", "day-away", "away-days"))
+    assert scope.CENTRAL_ASK in by_id["setpoint"]["caveat"]
     assert not ask["control"]["answered"] and "중앙난방" in ask["control"]["title"]
 
     assert "가스 요금" in cards.heat_cards(out, parse(HOME | {"heating": "individual"}))["bill"]

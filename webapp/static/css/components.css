@@ -2246,6 +2246,11 @@
     font-size: var(--font-size-xl);
   }
 
+  /* "약 5–9분" in a headline stays on one line */
+  .minutes {
+    white-space: nowrap;
+  }
+
   .plan__svg {
     display: block;
     width: 100%;

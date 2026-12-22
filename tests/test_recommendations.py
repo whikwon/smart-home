@@ -63,9 +63,12 @@ def test_pilotis_and_observed_away_are_distinct_from_savings(pilotis):
     vm = cards.heat_cards(out, a)
     assert "필로티" in next(r for r in vm["compare"]["rows"] if r["me"])["name"]
     assert "계량 자료 관찰" in by_id(vm, "away-days")["chips"][0]["label"]
-    assert "신뢰구간" in by_id(vm, "away-days")["stat"]["range"]
-    assert by_id(vm, "day-away")["chips"][0]["mod"] == "model"
-    assert not {"windows", "ventilation", "away-days"} & {r["anchor"] for r in vm["ranking"]}
+    for key in ("away-days", "day-away"):  # neither has a number the evidence supports: say why instead
+        card = by_id(vm, key)
+        assert card["applicable"] if "applicable" in card else True
+        assert not {"stat", "bars", "value", "effect"} & card.keys() and "숫자" in card["answer"]
+        assert "%" not in str(card)
+    assert not {"windows", "ventilation", "away-days", "day-away"} & {r["anchor"] for r in vm["ranking"]}
     assert all(t["href"] == "#setpoint" and "건물 전체" in t["detail"] for t in vm["tips"])
     assert "적어도" not in str(vm)
     assert "원래 창일 때" in by_id(vm, "windows")["answer"]
@@ -98,12 +101,10 @@ def test_no_ranking_or_tip_for_missing_base_or_inapplicable_actions(pilotis):
     assert vm["compare"]["value"] == "비교 어려움"
 
 
-def test_paired_uncertainty_and_low_confidence_estimates(pilotis):
+def test_low_confidence_estimates_are_not_tips(pilotis):
     a, out = pilotis
-    replacements = dict(setpoint=out["cards"]["setpoint"] | {"building": q(-0.1, -0.06, 0.01)},
-                        room_vs_day=q(-0.03, 0, 0.01))
-    vm = cards.heat_cards(out | {"cards": out["cards"] | replacements}, a)
-    assert vm["uncertain"] and not vm["tips"]
+    replacements = dict(setpoint=out["cards"]["setpoint"] | {"building": q(-0.1, -0.06, 0.01)})
+    assert not cards.heat_cards(out | {"cards": out["cards"] | replacements}, a)["tips"]
     assert not cards.heat_cards(out, a | {"heating": "central"})["tips"]
 
 
@@ -192,6 +193,15 @@ def test_evidence_includes_auditable_results_and_working_source_urls():
     assert "1,834/3,526" in page.text and "1.44%" in page.text
     assert "KEER15_14-2_90.pdf" in page.text
     assert 'href="model-spec-v1.md"' not in page.text
+    assert "19.9%" in page.text and "11.6%" in page.text  # the model error stands next to the guess it loses to
+
+
+def test_no_model_baselines_leave_the_complex_out():
+    from airlab.guide_validation import baseline_errors
+    era = np.array([1, 1, 1, 2])
+    obs = np.array([10.0, 10.0, 20.0, 40.0])
+    # all others: 20, 20, 10, 10 -> errors 1, 1, .5, .75; same era: 15, 15, 10 and (alone) 10 -> .5, .5, .5, .75
+    assert baseline_errors(era, obs) == (0.875, 0.5)
 
 
 def test_previous_result_flags_ambiguous_era_and_ventilation(tmp_path, monkeypatch):

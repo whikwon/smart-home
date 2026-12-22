@@ -13,8 +13,8 @@
     {% else %}
       {# like the today card: when and how long, then which windows and why, one line each #}
       <h2 id="plan-title" class="plan__headline">
-        {%- if v.when %}{{ v.when }}에<br>{% endif %}{{ v.headline | replace("을 같이 여세요", "을 같이") | replace("을 여세요", "을") }} {{ v.open_min ~ "분" if v.open_min }} 여세요</h2>
-      {% if v.why %}<p class="glass__sub">{{ v.why }}예요</p>{% endif %}
+        {%- if v.when %}{{ v.when }}에<br>{% endif %}{{ v.headline | replace("을 같이 여세요", "을 같이") | replace("을 여세요", "을") }} {% if v.minutes %}<span class="minutes">약 {{ v.minutes }}</span>{% endif %} 여세요</h2>
+      <p class="glass__sub">{% if v.why %}{{ v.why }}예요. {% endif %}시간은 집 공기가 한 번 바뀌는 데 걸리는 추정 범위예요</p>
     {% endif %}
 
     {# airflow.js swaps this drawing for the room-by-room airflow view (/runs/{id}/airflow); without JS it stays #}

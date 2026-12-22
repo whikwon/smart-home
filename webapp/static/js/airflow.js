@@ -194,7 +194,8 @@ export const initAirflow = (root) => {
         : `${names.slice(0, 3).join(" · ")} 등 ${names.length}곳`;
     if (openMin) {
       const slow = data.slow_at_open || [];
-      if (!slow.length) summary.textContent = `${openMin}분 열면 모든 방 공기가 절반 넘게 바뀌어요`;
+      if (!slow.length)
+        summary.textContent = `약 ${openMin}분 열면 모든 방 공기가 절반 넘게 바뀌어요`;
       else {
         const topic =
           list(slow) +
@@ -202,7 +203,7 @@ export const initAirflow = (root) => {
           (slow[slow.length - 1].charCodeAt(0) - 0xac00) % 28
             ? "은"
             : "는");
-        let text = `${openMin}분 뒤에도 ${topic} 절반이 안 바뀌어요`;
+        let text = `약 ${openMin}분 뒤에도 ${topic} 절반이 안 바뀌어요`;
         if (data.slow_shut) text += " · 방문을 열어 두면 빨라져요";
         if (data.clear_min) text += ` · ${data.clear_min}분쯤 열면 이 방들도 바뀌어요`;
         summary.textContent = text;

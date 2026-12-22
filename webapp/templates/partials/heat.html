@@ -20,9 +20,6 @@
       <ul class="list" role="list">
         {% for c in items %}{{ card_row("heat", c) }}{% endfor %}
       </ul>
-      {% if loop.first and heat.uncertain %}
-        <p class="footnote">방 밸브 잠그기와 평일 낮 난방 줄이기는 계산 조건에 따라 순서가 바뀌어 우열을 가리기 어려워요.</p>
-      {% endif %}
     {% endfor %}
     <h3 class="section__title">같은 동의 층별 비교</h3>
     <ul class="list" role="list">{{ card_row("compare", heat.compare) }}</ul>
