@@ -193,7 +193,7 @@ class Engine:
         if f.exists():
             try:
                 return json.loads(f.read_text())
-            except json.JSONDecodeError:
+            except ValueError:  # cut off, also inside a Korean character
                 return None
         return None
 

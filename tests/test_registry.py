@@ -98,6 +98,37 @@ def test_background_fetch_and_cache(tmp_path):
     assert rg.Registry(cache=tmp_path / "none", key="").get("A1")[0] == "off"
 
 
+def test_damaged_store_is_fetched_again(tmp_path):
+    good = json.dumps(rg.summarize(magok_raw()), ensure_ascii=False).encode()
+    inside = next(i for i, b in enumerate(good) if b > 127) + 1  # the cut falls inside a Korean character
+    f = tmp_path / "A15721009.json"
+    for damaged in (b"", good[: len(good) // 2], good[:inside], b"null", b"[]", b"{}"):
+        f.write_bytes(damaged)
+        reg = rg.Registry(cache=tmp_path, fetch=magok_raw, key="test")
+        assert reg.get("A15721009")[0] in ("loading", "ready")
+        for _ in range(200):
+            state, store, _ = reg.get("A15721009")
+            if state == "ready":
+                break
+            time.sleep(0.02)
+        assert state == "ready" and store["name"] == "마곡엠밸리2단지", damaged[:20]
+        assert [p.name for p in tmp_path.iterdir()] == [f.name]  # nothing half-written is left beside it
+    f.write_bytes(b"")
+    assert rg.Registry(cache=tmp_path, key="").get("A15721009")[0] == "off"
+
+
+def test_store_is_replaced_only_when_complete(tmp_path, monkeypatch):
+    reg = rg.Registry(cache=tmp_path, key="")
+    reg._write("A1", {"dongs": {}, "name": "old"})
+
+    def stop(self, target):
+        raise OSError("stopped halfway")
+    monkeypatch.setattr(rg.Path, "replace", stop)
+    with pytest.raises(OSError):
+        reg._write("A1", {"dongs": {}, "name": "new"})
+    assert reg.get("A1")[1]["name"] == "old"
+
+
 def test_failed_fetch_reports_and_waits(tmp_path):
     def boom(code, key):
         raise rg.RegistryError("건축물대장에서 단지 대지를 찾지 못했어요")

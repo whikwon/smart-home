@@ -11,7 +11,7 @@ import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -160,19 +160,31 @@ def _forget_home(values: dict) -> None:
 
 @app.get("/start", response_class=HTMLResponse)
 def start(request: Request):
-    params = request.query_params
+    return _start(request, request.query_params)
+
+
+@app.post("/start", response_class=HTMLResponse)
+async def start_again(request: Request):
+    """The complex search and the 동·호 lookup without JS: the page again, with the answers so far. A POST, so that
+    the 동·호 stay out of the address, which the browser history and the server's access log keep."""
+    form = await request.form()
+    return _start(request, form, dong=str(form.get("dong", "")).strip(), ho=str(form.get("ho", "")).strip())
+
+
+def _start(request: Request, params, dong: str = "", ho: str = "") -> HTMLResponse:
     values = {q.key: q.initial for q in QUESTIONS} | {"complex": "", "windows": "", "plan": "", "area_m2": "",
                                                        "shape": ""}
     src = params.get("from")  # "change answers" from a result page
     if src and (run := engine.get(src)):
         values.update(form_values(run.answers))
-    for key in values:  # the complex search re-renders this page with GET, carrying the answers so far
+    for key in values:  # the complex search re-renders this page, carrying the answers so far
         if key in params:
             values[key] = params[key]
     picked = complexes.get(values["complex"])
     before = params.getlist("complex")[:1]  # the form's own complex comes before the pressed finder button's
     if before and before[0] and before[0] != values["complex"]:
         _forget_home(values)
+        dong = ho = ""
     if "complex" in params and picked:
         if picked.built:
             values["built"] = picked.built
@@ -181,9 +193,9 @@ def start(request: Request):
     unit = None
     if picked:  # the first visit with a complex starts its registry fetch; 동·호 then fill the home questions
         state, store, err = units.get(picked.code)
-        unit = dict(state=state, error=err, dong=params.get("dong", "").strip(), ho=params.get("ho", "").strip())
-        if state == "ready" and unit["dong"] and unit["ho"]:
-            unit |= reg.lookup(store, unit["dong"], unit["ho"])
+        unit = dict(state=state, error=err, dong=dong, ho=ho)
+        if state == "ready" and dong and ho:
+            unit |= reg.lookup(store, dong, ho)
             if unit["found"]:
                 values.update(unit["fill"])
     query = params.get("q", "").strip()
@@ -193,10 +205,10 @@ def start(request: Request):
 ASK_LABEL = {"position": "몇 층인지(1층 아래가 무엇인지)", "end_unit": "끝 세대인지"}
 
 
-@app.get("/api/unit")
-def api_unit(complex: str = "", dong: str = "", ho: str = ""):  # noqa: A002 - the query parameter's name
+@app.post("/api/unit")
+def api_unit(complex: str = Form(""), dong: str = Form(""), ho: str = Form("")):  # noqa: A002 - the field's name
     """Registry auto-fill for wizard.js: the state of the complex's store, its 동 names, and with 동·호 the answers.
-    The 동·호 are used for this lookup only and are not stored."""
+    The 동·호 are used for this lookup only and are not stored; a POST keeps them out of the access log."""
     c = complexes.get(complex)
     if c is None:
         raise HTTPException(404, "없는 단지예요.")

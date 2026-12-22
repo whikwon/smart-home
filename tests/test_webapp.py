@@ -1,3 +1,4 @@
+import copy
 import datetime as dt
 import json
 import os
@@ -94,6 +95,73 @@ def test_today_keeps_last_value_when_fetch_fails():
     assert today.get(1.0, 2.0, fetcher=fail) is not None  # stale value, not an error
     today._cache.clear()
     assert today.get(3.0, 4.0, fetcher=fail) is None
+
+
+def _holes(raw: dict) -> dict[str, dict]:
+    """The forecast with one part missing or null at a time."""
+    out = {}
+    for path in (("wx", "current"), ("wx", "current", "temperature_2m"), ("wx", "hourly"), ("wx", "hourly", "temperature_2m"),
+                 ("aq", "current"), ("aq", "current", "pm2_5"), ("aq", "hourly"), ("aq", "hourly", "pm2_5")):
+        for gone in (True, False):
+            r = copy.deepcopy(raw)
+            block = r
+            for k in path[:-1]:
+                block = block[k]
+            if gone:
+                del block[path[-1]]
+            else:
+                block[path[-1]] = None
+            out[f"{'.'.join(path)} {'missing' if gone else 'null'}"] = r
+    return out
+
+
+def test_today_reads_a_missing_current_value_from_this_hour():
+    now = dt.datetime(2026, 1, 10, 8, 20, tzinfo=today.KST)
+    raw = _raw()
+    hour = raw["wx"]["hourly"]["time"].index("2026-01-10T08:00")
+    raw["wx"]["current"] = {"temperature_2m": None}
+    del raw["aq"]["current"]
+    t = today.advice(raw, (0.25, 0.26), now=now)
+    assert t["temp"] == round(raw["wx"]["hourly"]["temperature_2m"][hour]) and t["pm"] == 50 and t["best"]
+    del raw["aq"]["hourly"]
+    t = today.advice(raw, (0.25, 0.26), now=now)
+    assert t["pm"] is None and t["pm_band"] == "정보 없음" and t["best"] is None  # not "없음": that reads as no dust
+    del raw["wx"]["hourly"]
+    assert today.advice(raw, (0.25, 0.26), now=now) is None  # no temperature at all
+
+
+def test_an_unusable_forecast_counts_as_a_failed_fetch():
+    today._cache.clear()
+    good = today.get(1.0, 2.0, fetcher=lambda *_: _raw())
+    today._cache[(1.0, 2.0)].value["fetched"] -= today.TTL_S + 1
+    broken = dict(wx={"error": True}, aq={"error": True}, fetched=time.time())
+    assert today.get(1.0, 2.0, fetcher=lambda *_: broken) is good  # the last good value stays
+    assert today.get(3.0, 4.0, fetcher=lambda *_: broken) is None
+    today._cache.clear()
+    rows = today.region_rows(dict(wx=[{"current": None}], aq=[{"current": None}]))
+    assert rows[0]["temp"] is None and rows[0]["band"] == "–"
+
+
+@pytest.mark.skipif(not (ART / "answer-cards-v1.json").exists() or not (ART / "iaq-v0.json").exists(),
+                    reason="reference outputs missing")
+def test_pages_open_with_holes_in_the_forecast(tmp_path, monkeypatch):
+    from tests.test_plan import _raw as now_raw  # today's hours, so the airing advice is drawn too
+    monkeypatch.setattr(main, "engine", Engine(cache=tmp_path, heat=_fake_heat, air=_fake_air))
+    client = TestClient(main.app)
+    run = client.post("/runs", data=HOME, follow_redirects=False).headers["location"]
+    for name, raw in _holes(now_raw()).items():
+        monkeypatch.setattr(main.today, "get", lambda *_a, _r=raw, **_k: _r)
+        monkeypatch.setattr(main.today, "peek", lambda *_a, _r=raw, **_k: (True, _r))
+        for url in ("/today", f"/today/strip?run={run.rsplit('/', 1)[1]}", f"{run}?tab=trade", f"{run}/airflow"):
+            assert client.get(url).status_code == 200, (name, url)
+
+
+def test_a_cut_off_result_file_is_computed_again(tmp_path):
+    e = Engine(cache=tmp_path, heat=_fake_heat, air=_fake_air)
+    text = json.dumps({"a": "창"}, ensure_ascii=False).encode()
+    for cut in (4, text.index("창".encode()) + 1):  # between characters, and inside a Korean one
+        (tmp_path / "heat-x.json").write_bytes(text[:cut])
+        assert e._load("heat", "x") is None
 
 
 def test_today_peek_never_fetches():
@@ -268,17 +336,24 @@ def test_pages_end_to_end(tmp_path, monkeypatch):
     assert 'data-heating="district"' in client.get("/start/finder", params={"q": "마곡엠밸리"}).text
     # 동·호 auto-fill: the registry store loads in the background, then the lookup answers the home questions
     for _ in range(100):
-        u = client.get("/api/unit", params={"complex": code, "dong": "201", "ho": "404"}).json()
+        u = client.post("/api/unit", data={"complex": code, "dong": "201", "ho": "404"}).json()
         if u["state"] == "ready":
             break
         time.sleep(0.05)
     assert u["found"] and u["fill"]["position"] == "mid" and "201동" in u["dongs"]
-    filled = client.get("/start", params={"complex": code, "dong": "201", "ho": "404"}).text
+    filled = client.post("/start", data={"complex": code, "dong": "201", "ho": "404"}).text
     assert "이렇게 알아냈어요" in filled and 'name="area_m2" value="114.86"' in filled
     assert re.search(r'name="position" value="mid"\s+checked', filled)
-    assert client.get("/api/unit", params={"complex": "nope"}).status_code == 404
+    assert client.post("/api/unit", data={"complex": "nope"}).status_code == 404
+    # 동·호 never travel in an address: those end up in the access log
+    assert client.get("/api/unit", params={"complex": code, "dong": "201", "ho": "404"}).status_code == 405
+    assert "이렇게 알아냈어요" not in client.get("/start", params={"complex": code, "dong": "201", "ho": "404"}).text
+    other = client.post("/start", data={"complex": [code, complexes.search("목동")[0].code], "dong": "201", "ho": "404"}).text
+    assert re.search(r'name="dong" value=""', other) and re.search(r'name="ho" value=""', other)  # another complex
+    for page in (filled, client.post("/start", data={"complex": code, "q": "마곡엠밸리"}).text):
+        assert 'formmethod="post"' in page and 'formmethod="get"' not in page
     assert "꼭 필요한" in client.post("/runs", data={"area": "84"}).text  # missing required answers
-    r = client.post("/runs", data=HOME | {"complex": code}, follow_redirects=False)
+    r = client.post("/runs", data=HOME | {"complex": code, "dong": "2019", "ho": "4048"}, follow_redirects=False)
     assert r.status_code == 303
     url = r.headers["location"]
     run_id = url.rsplit("/", 1)[1]
@@ -288,6 +363,8 @@ def test_pages_end_to_end(tmp_path, monkeypatch):
             break
         time.sleep(0.05)
     assert st["heat"] == "done" and st["air"] == "done"
+    saved = json.loads((tmp_path / f"answers-{run_id}.json").read_text())
+    assert not {"dong", "ho"} & saved.keys() and not {"2019", "4048"} & set(saved.values())
     page = client.get(url).text
     assert client.cookies.get(main.LAST_RUN) == run_id  # the "우리 집" tab now reopens this result
     assert client.get("/me", follow_redirects=False).headers["location"] == url
@@ -435,7 +512,7 @@ def test_another_complex_forgets_the_previous_home(monkeypatch):
               "heating": "central", "area_m2": "59.40", "shape": "slab", "stove": "gas"}
 
     def shown(**params):
-        html = client.get("/start", params=params).text
+        html = client.post("/start", data=params).text
         hidden = dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', html))
         checked = dict(re.findall(r'name="(\w+)" value="([^"]*)"\s+checked', html))
         built = re.search(r'name="built" value="([^"]*)"', html)[1]

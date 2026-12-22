@@ -40,7 +40,7 @@ def _get(url: str, params: dict) -> dict:
 
 def fetch(lat: float, lon: float) -> dict:
     common = {"latitude": round(lat, 3), "longitude": round(lon, 3), "timezone": "Asia/Seoul"}
-    wx = _get(FORECAST, common | {"current": "temperature_2m,relative_humidity_2m,weather_code,is_day", "hourly": "temperature_2m,wind_speed_10m,wind_direction_10m",
+    wx = _get(FORECAST, common | {"current": "temperature_2m,weather_code,is_day", "hourly": "temperature_2m,wind_speed_10m,wind_direction_10m",
                                   "wind_speed_unit": "ms", "forecast_days": 2})
     aq = _get(AIR, common | {"current": "pm2_5,pm10", "hourly": "pm2_5", "forecast_days": 2})
     return dict(wx=wx, aq=aq, fetched=time.time())
@@ -81,6 +81,8 @@ def get(lat: float, lon: float, fetcher=fetch) -> dict | None:
         return e.value
     try:
         value = fetcher(lat, lon)
+        if advice(value, (0.25, 0.26)) is None:  # nothing to show: a failed fetch, the last good value stays
+            raise ValueError("no temperature in the forecast")
         with _lock:
             e.value, e.error, e.tried = value, "", time.time()
     except Exception as err:  # noqa: BLE001 - network or format problems must not break a page
@@ -144,7 +146,7 @@ def regions(fetcher=fetch_regions, *, fetch: bool = True) -> tuple[bool, list[di
 def region_rows(raw: dict) -> list[dict]:
     rows = []
     for (name, lat, lon, label), wx, aq in zip(REGIONS, raw["wx"], raw["aq"], strict=False):
-        cur, air = wx.get("current", {}), aq.get("current", {})
+        cur, air = wx.get("current") or {}, aq.get("current") or {}
         pm = air.get("pm2_5")
         rows.append(dict(name=name, lat=lat, lon=lon, label=label,
                          temp=None if cur.get("temperature_2m") is None else round(cur["temperature_2m"]),
@@ -211,18 +213,28 @@ def sky_now(code: int | None, is_day: int | None) -> dict | None:
     return dict(kind=kind, text=text)
 
 
-def advice(raw: dict, tdr: tuple[float, float], now: dt.datetime | None = None) -> dict:
-    """Raw API responses → view model. tdr: (low, high) for the home's era; high TDR = colder corners."""
+def _hourly(block: dict, key: str) -> dict:
+    """Hour → value of one hourly series; empty when the response came without it."""
+    hourly = block.get("hourly") or {}
+    return dict(zip(hourly.get("time") or [], hourly.get(key) or [], strict=False))
+
+
+def advice(raw: dict, tdr: tuple[float, float], now: dt.datetime | None = None) -> dict | None:
+    """Raw API responses → view model. tdr: (low, high) for the home's era; high TDR = colder corners.
+    Any part of a response can be missing or null. A missing current value is read from this hour's forecast; None when
+    that has no temperature either."""
     now = now or dt.datetime.now(KST)
     wx, aq = raw["wx"], raw["aq"]
-    cur_t, cur_rh = wx["current"]["temperature_2m"], wx["current"]["relative_humidity_2m"]
-    cur_pm = aq["current"].get("pm2_5")
-    temps = dict(zip(wx["hourly"]["time"], wx["hourly"]["temperature_2m"], strict=False))
-    # wind at the airing hour, for the window advice (webapp/plan.py); older cached forecasts have none
-    winds = dict(zip(wx["hourly"]["time"], wx["hourly"].get("wind_speed_10m", []), strict=False))
-    wdirs = dict(zip(wx["hourly"]["time"], wx["hourly"].get("wind_direction_10m", []), strict=False))
-    pms = dict(zip(aq["hourly"]["time"], aq["hourly"]["pm2_5"], strict=False))
+    cur, air = wx.get("current") or {}, aq.get("current") or {}
+    temps, pms = _hourly(wx, "temperature_2m"), _hourly(aq, "pm2_5")
+    # wind at the airing hour, for the window advice (webapp/plan.py)
+    winds, wdirs = _hourly(wx, "wind_speed_10m"), _hourly(wx, "wind_direction_10m")
     start = now.replace(minute=0, second=0, microsecond=0, tzinfo=None)
+    this_hour = start.strftime("%Y-%m-%dT%H:%M")
+    cur_t = temps.get(this_hour) if cur.get("temperature_2m") is None else cur["temperature_2m"]
+    cur_pm = pms.get(this_hour) if air.get("pm2_5") is None else air["pm2_5"]
+    if cur_t is None:
+        return None
     next24 = [start + dt.timedelta(hours=h) for h in range(24)]
     lows = [temps[k] for t in next24 if (k := t.strftime("%Y-%m-%dT%H:%M")) in temps and temps[k] is not None]
     t_low = min(lows) if lows else cur_t
@@ -251,12 +263,12 @@ def advice(raw: dict, tdr: tuple[float, float], now: dt.datetime | None = None) 
         hourly[0]["temp1"] = round(cur_t, 1)
     highs = [temps[k] for t in next24 if (k := t.strftime("%Y-%m-%dT%H:%M")) in temps and temps[k] is not None]
 
-    band, verdict = pm_band(cur_pm) if cur_pm is not None else ("없음", "mixed")
+    band, verdict = pm_band(cur_pm) if cur_pm is not None else ("정보 없음", "mixed")
     fetched = dt.datetime.fromtimestamp(raw["fetched"], KST)
     return dict(
-        temp=round(cur_t), temp1=round(cur_t, 1), rh=round(cur_rh), t_low=round(t_low), t_high=round(max(highs)) if highs else round(cur_t),
+        temp=round(cur_t), temp1=round(cur_t, 1), t_low=round(t_low), t_high=round(max(highs)) if highs else round(cur_t),
         pm=None if cur_pm is None else round(cur_pm), hourly=hourly,
-        sky=sky_now(wx["current"].get("weather_code"), wx["current"].get("is_day")),
+        sky=sky_now(cur.get("weather_code"), cur.get("is_day")),
         pm_band=band, pm_verdict=verdict,
         mould=tuple(round(x) for x in mould), cond=tuple(round(x) for x in cond),
         best=None if best is None else dict(hour=best["time"].hour, day="오늘" if best["time"].date() == now.date()

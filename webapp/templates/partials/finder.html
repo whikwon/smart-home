@@ -1,4 +1,4 @@
-{# Complex search: the picked complex, then search results. Buttons work without JS (GET /start); wizard.js fills
+{# Complex search: the picked complex, then search results. Buttons work without JS (POST /start); wizard.js fills
    the form in place instead. #}
 {% if picked %}
   <div class="picked" data-picked>
@@ -6,7 +6,7 @@
       <strong>{{ picked.name }}</strong>
       <span class="small muted">{{ picked.dong }} · {{ picked.summary }}</span>
     </span>
-    <button class="button button--ghost" type="submit" name="complex" value="" formaction="/start" formmethod="get"
+    <button class="button button--ghost" type="submit" name="complex" value="" formaction="/start" formmethod="post"
       formnovalidate data-unpick>지우기</button>
   </div>
 {% endif %}
@@ -16,7 +16,7 @@
       {% for c in results %}
         <li>
           <button class="finder__item" type="submit" name="complex" value="{{ c.code }}" formaction="/start#q-built"
-            formmethod="get" formnovalidate data-pick="{{ c.code }}" data-built="{{ c.built }}"
+            formmethod="post" formnovalidate data-pick="{{ c.code }}" data-built="{{ c.built }}"
             data-heating="{{ heating_of(c.heat) }}">
             <strong>{{ c.name }}</strong>
             <span class="small muted">{{ c.dong }} · {{ c.summary }}</span>

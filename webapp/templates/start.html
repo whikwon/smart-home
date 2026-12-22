@@ -84,7 +84,7 @@
                 <div class="field__row">
                   <input class="field__input" type="search" name="q" value="{{ query }}" placeholder="단지 이름이나 동"
                     autocomplete="off" aria-controls="finder-results" data-finder-input />
-                  <button class="button" type="submit" formaction="/start#q-complex" formmethod="get" formnovalidate>찾기</button>
+                  <button class="button" type="submit" formaction="/start#q-complex" formmethod="post" formnovalidate data-finder-go>찾기</button>
                 </div>
                 <div id="finder-results" data-finder-results>
                   {% include "partials/finder.html" %}
@@ -97,7 +97,7 @@
                       placeholder="동 (예: 201)" autocomplete="off" aria-label="동" data-unit-dong />
                     <input class="field__input" type="text" name="ho" value="{{ unit.ho if unit else '' }}"
                       inputmode="numeric" placeholder="호 (예: 1202)" autocomplete="off" aria-label="호" data-unit-ho />
-                    <button class="button" type="submit" formaction="/start#q-built" formmethod="get" formnovalidate
+                    <button class="button" type="submit" formaction="/start#q-built" formmethod="post" formnovalidate
                       data-unit-go>채우기</button>
                   </div>
                   <div data-unit-result aria-live="polite">{% include "partials/unit.html" %}</div>

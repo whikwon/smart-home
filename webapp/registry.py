@@ -15,6 +15,7 @@ import datetime as dt
 import json
 import logging
 import math
+import os
 import re
 import statistics
 import threading
@@ -454,11 +455,32 @@ class Registry:
     def _path(self, code: str) -> Path:
         return self.cache / f"{re.sub(r'[^A-Za-z0-9]', '', code)}.json"
 
+    def _read(self, code: str) -> dict | None:
+        """The stored complex, or None when there is none or the file is damaged: then it is fetched again."""
+        p = self._path(code)
+        if not p.exists():
+            return None
+        try:
+            store = json.loads(p.read_text())
+        except ValueError:  # cut off, or not text
+            store = None
+        if isinstance(store, dict) and "dongs" in store:
+            return store
+        log.warning("registry store %s is damaged and has to be fetched again", code)
+        return None
+
+    def _write(self, code: str, store: dict) -> None:
+        """All or nothing: a stop halfway leaves the old file, and a reader never sees half of a new one."""
+        self.cache.mkdir(parents=True, exist_ok=True)
+        p = self._path(code)
+        part = p.with_suffix(f".{os.getpid()}.part")
+        part.write_text(json.dumps(store, ensure_ascii=False))
+        part.replace(p)
+
     def get(self, code: str) -> tuple[str, dict | None, str]:
         """(state, store, error): "ready", "loading", "error" or "off" (no API key). Starts a fetch if needed."""
-        p = self._path(code)
-        if p.exists():
-            store = json.loads(p.read_text())
+        store = self._read(code)
+        if store is not None:
             if self._geo and store.get("footprints", {}).get("version", -1) != FP_V:
                 self._refresh(code)  # stored before this footprint step: redo it in the background, answer now
             return "ready", store, ""
@@ -484,10 +506,9 @@ class Registry:
 
         def job():
             try:
-                p = self._path(code)
-                store = self._with_footprints(code, json.loads(p.read_text()))
+                store = self._with_footprints(code, self._read(code))
                 if store["footprints"]["version"] == FP_V:
-                    p.write_text(json.dumps(store, ensure_ascii=False))
+                    self._write(code, store)
             except Exception as e:  # noqa: BLE001 - the stored answers stay usable without footprints
                 log.warning("footprint refresh %s failed: %s", code, e)
             finally:
@@ -501,8 +522,7 @@ class Registry:
             store = summarize(self._fetch(code, self.key))
             if self._geo:
                 store = self._with_footprints(code, store)
-            self.cache.mkdir(parents=True, exist_ok=True)
-            self._path(code).write_text(json.dumps(store, ensure_ascii=False))
+            self._write(code, store)
             with self._lock:
                 self._state.pop(code, None)
         except Exception as e:  # noqa: BLE001 - shown to the household as "could not fill"; they answer by hand

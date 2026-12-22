@@ -176,6 +176,10 @@ if (complexInput?.value) {
   loadedFills.fill(Object.fromEntries(names.map((name) => [name, answerOf(name)])));
 }
 
+// The 동·호 go in the body: an address ends up in the server's access log.
+const askUnit = (fields) =>
+  fetch("/api/unit", { method: "POST", body: new URLSearchParams(fields) });
+
 let unitToken = 0; // the 동·호 lookup whose answer still counts
 
 // Another complex, or none: the previous home's answers go, and a lookup still on its way is ignored.
@@ -224,6 +228,11 @@ if (finderInput && finderResults) {
     }
   });
 
+  document.querySelector("[data-finder-go]")?.addEventListener("click", (event) => {
+    event.preventDefault();
+    search();
+  });
+
   finderResults.addEventListener("click", (event) => {
     const target = event.target instanceof HTMLElement ? event.target : null;
     const pick = target?.closest("[data-pick]");
@@ -252,7 +261,7 @@ if (finderInput && finderResults) {
       if (unitBox) {
         unitBox.hidden = false;
         unitDong?.focus();
-        fetch(`/api/unit?${new URLSearchParams({ complex: complexInput.value })}`); // start the registry fetch early
+        askUnit({ complex: complexInput.value }); // start the registry fetch early
       } else {
         builtInput.focus();
       }
@@ -343,9 +352,9 @@ const lookUpUnit = async () => {
   if (!complexInput?.value || !dong || !ho) return;
   unitToken += 1;
   const mine = unitToken;
-  const params = new URLSearchParams({ complex: complexInput.value, dong, ho });
+  const home = { complex: complexInput.value, dong, ho };
   for (let i = 0; i < UNIT_POLLS && mine === unitToken; i += 1) {
-    const response = await fetch(`/api/unit?${params}`);
+    const response = await askUnit(home);
     if (!response.ok) return;
     const data = await response.json();
     if (mine !== unitToken) return;
