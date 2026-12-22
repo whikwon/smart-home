@@ -8,6 +8,7 @@ Design: docs/webapp-design.md. Engines: airlab.answers_v1 (heating v1.0), airlab
 from __future__ import annotations
 
 import re
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -567,7 +568,7 @@ def _strip(complex: str = "", era: str = "", *, fetch: bool = True, answers: dic
     flow = mapflow.view(pin, t.get("sky"), t.get("pm")) if t else None
     _, regions = today.regions(fetch=False)  # the map sheet; filled in by today.js when not cached yet
     return dict(t=t, place=place, pin=pin, flow=flow, compare=compare, scope=scope, loading=not known, win=win,
-                regions=_region_view(regions))
+                regions=_region_view(regions), drawn=int(time.time() * 1000))
 
 
 def _region_view(rows: list[dict] | None) -> list[dict] | None:
@@ -588,10 +589,10 @@ def today_regions(request: Request, complex: str = ""):
 
 
 @app.get("/today/strip", response_class=HTMLResponse)
-def today_strip(request: Request, complex: str = "", era: str = "", compact: bool = False, run: str = ""):
-    """Live fragment for a page that had no cached forecast when it was rendered."""
+def today_strip(request: Request, complex: str = "", era: str = "", run: str = ""):
+    """Live fragment for a page that had no cached forecast when it was rendered, or was drawn a while ago."""
     r = engine.get(run) if run else None
-    return _page(request, "partials/today.html", compact=compact, run=r,
+    return _page(request, "partials/today.html", run=r,
                  **_strip(complex, era, answers=r.answers if r else None, preview=_preview(request)))
 
 

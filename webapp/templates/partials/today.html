@@ -40,7 +40,7 @@
     </div>
   </{{ "a" if link else "div" }}>
 {%- endmacro %}
-<section class="today{% if loading %} today--loading{% endif %}" aria-labelledby="today-title"{% if loading %} aria-busy="true"{% endif %}{% if t %} data-forecast-time="{{ t.fetched }} 업데이트{{ ' · 업데이트가 늦어지고 있어요' if t.stale }}"{% endif %}>
+<section class="today{% if loading %} today--loading{% endif %}" aria-labelledby="today-title" data-phase="{{ sky() }}"{% if loading %} aria-busy="true"{% endif %}{% if t %} data-forecast-time="{{ t.fetched }} 업데이트{{ ' · 업데이트가 늦어지고 있어요' if t.stale }}"{% endif %}>
   {% if loading %}
     {# Same shape as the loaded screen, so filling it in moves nothing below it. #}
     {{ hero(place, pin, "–°", "불러오는 중", "&nbsp;"|safe) }}

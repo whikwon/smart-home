@@ -7,7 +7,7 @@
   <div class="container container--narrow stack">
     <h1 class="visually-hidden">오늘</h1>
 
-    <div data-today data-complex="{{ run.answers.complex if run else '' }}" data-era="{{ run.answers.era if run else '' }}" data-run="{{ run.id if run else '' }}"{% if strip.loading %} data-loading{% endif %}>
+    <div data-today data-complex="{{ run.answers.complex if run else '' }}" data-era="{{ run.answers.era if run else '' }}" data-run="{{ run.id if run else '' }}" data-drawn="{{ strip.drawn }}"{% if strip.loading %} data-loading{% endif %}>
       {% with t=strip.t, place=strip.place, pin=strip.pin, flow=strip.flow, compare=strip.compare, regions=strip.regions, scope=strip.scope, loading=strip.loading, win=strip.win, run=run %}{% include "partials/today.html" %}{% endwith %}
     </div>
 
@@ -28,7 +28,7 @@
       </section>
     {% endif %}
 
-    {# when the forecast was fetched: small, at the very end (today.js updates it when the strip arrives) #}
+    {# when the forecast was fetched: small, at the very end (today.js updates it with the strip) #}
     <p class="footnote today__forecast" data-forecast>{{ strip.t.fetched ~ " 업데이트" ~ (" · 업데이트가 늦어지고 있어요" if strip.t.stale else "") if strip.t else "" }}</p>
   </div>
 {% endblock %}

@@ -382,6 +382,10 @@ def test_pages_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(main.today, "peek", lambda *_: (True, _raw()))
     html = client.get("/today").text
     assert "data-loading" not in html and "까지 추워져서" in html and "today__headline" in html
+    # what today.js needs to redraw the strip later: when this one was drawn, and the sky of the hour with each strip
+    assert abs(int(re.search(r'data-drawn="(\d+)"', html)[1]) / 1000 - time.time()) < 60
+    sky = re.search(r'<html lang="ko" data-sky="(\w+)"', html)[1]
+    assert f'data-phase="{sky}"' in client.get("/today/strip").text
     # dot-art slots: the window, the humidifier and the fine dust scene that matches today's reading
     assert 'data-pixel="win"' in html and 'data-pixel="humid"' in html and 'data-pixel="dust-' not in html
     assert "미세먼지 · 앞으로 24시간" not in html  # the 24 hours moved into the window card's sheet
@@ -501,6 +505,46 @@ def test_fills_take_back_only_what_they_filled():
     """
     out = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == [{"era": "", "area": "84", "position": "mid", "built": ""}, "1990"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_forecast_screen_is_redrawn_when_seen_in_a_later_half_hour():
+    """fresh.js with a hand-set clock: when does it load again?"""
+    script = f"""
+      const on = {{}}; // event → listener
+      const listen = {{ addEventListener: (type, fn) => {{ on[type] = fn; }} }};
+      globalThis.document = {{ ...listen, visibilityState: "visible" }};
+      globalThis.window = listen;
+      let tick; // the check that runs every minute
+      globalThis.setInterval = (fn) => {{ tick = fn; }};
+      const at = (h, m) => Date.UTC(2026, 0, 10, h, m);
+      let now = at(8, 10);
+      Date.now = () => now;
+      const {{ keepFresh }} = await import({json.dumps((JS / "fresh.js").as_uri())});
+      let loads = 0, works = true, sheet = false;
+      const log = [];
+      const load = async () => {{ loads += 1; return works; }};
+      const step = async (name, fire) => {{ await fire(); await null; log.push([name, loads]); }};
+      keepFresh(at(8, 5), load, () => !sheet);
+      await step("just drawn", tick);
+      now = at(8, 29); await step("same half hour", on.visibilitychange);
+      document.visibilityState = "hidden"; now = at(9, 1); await step("not looked at", tick);
+      document.visibilityState = "visible"; sheet = true; await step("a sheet is open", on.visibilitychange);
+      sheet = false; await step("the sheet closed", on.hashchange);
+      await step("already redrawn", tick);
+      works = false; now = at(9, 30); await step("left on, no connection", tick);
+      works = true; now = at(9, 31); await step("tried again", tick);
+      now = at(9, 32); await step("worked", tick);
+      now = at(18, 0); await step("back button", on.pageshow);
+      document.visibilityState = "hidden"; loads = 0;
+      keepFresh(0, load, () => true); await step("placeholder in a background tab", async () => {{}});
+      console.log(JSON.stringify(log));
+    """
+    out = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == [
+        ["just drawn", 0], ["same half hour", 0], ["not looked at", 0], ["a sheet is open", 0], ["the sheet closed", 1],
+        ["already redrawn", 1], ["left on, no connection", 2], ["tried again", 3], ["worked", 3], ["back button", 4],
+        ["placeholder in a background tab", 1]]
 
 
 def test_another_complex_forgets_the_previous_home(monkeypatch):
